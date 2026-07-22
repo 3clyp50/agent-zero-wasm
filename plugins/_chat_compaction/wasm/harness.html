@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E">
+  <title>Agent Zero — Chat compaction evidence</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07100f;
+      --panel: #0c1614;
+      --panel-2: #101d1a;
+      --input: #0a1312;
+      --border: #253c37;
+      --text: #edf7f4;
+      --muted: #8fa59f;
+      --accent: #72fbd1;
+      --accent-ink: #05110e;
+      --danger: #ff8f8f;
+      --warning: #f4c47d;
+      --backdrop: rgba(0, 5, 5, 0.74);
+      --shadow: 0 28px 90px rgba(0, 0, 0, 0.52);
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg: #eef5f2;
+      --panel: #ffffff;
+      --panel-2: #f3f8f6;
+      --input: #f7faf9;
+      --border: #c9d9d4;
+      --text: #13231f;
+      --muted: #62766f;
+      --accent: #00a87e;
+      --accent-ink: #ffffff;
+      --danger: #b93232;
+      --warning: #8c5b11;
+      --backdrop: rgba(20, 42, 36, 0.44);
+      --shadow: 0 24px 70px rgba(22, 55, 46, 0.22);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { width: 100%; min-height: 100%; margin: 0; overflow-x: hidden; }
+    body { background: radial-gradient(circle at 8% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 28%), var(--bg); color: var(--text); font: 14px/1.45 Inter, ui-sans-serif, system-ui, sans-serif; }
+    button, select { font: inherit; }
+    button { color: inherit; }
+    [hidden] { display: none !important; }
+
+    .app { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 92%, transparent); }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .logo { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border)); border-radius: 10px; color: var(--accent); font-weight: 800; }
+    .brand strong { display: block; font-size: 15px; }
+    .brand small { color: var(--muted); }
+    .runtime-pill { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 99px; color: var(--muted); font-size: 12px; }
+    .runtime-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+
+    .chat { width: min(100%, 920px); margin: 0 auto; padding: 36px 22px 30px; }
+    .chat-kicker { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+    .chat h1 { margin: 8px 0 28px; font-size: clamp(24px, 4vw, 38px); letter-spacing: -0.035em; }
+    .messages { display: grid; gap: 14px; }
+    .message { max-width: 78%; padding: 13px 15px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 24px color-mix(in srgb, #000 12%, transparent); }
+    .message.user { justify-self: end; background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+    .message label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+
+    .composer-wrap { position: sticky; bottom: 0; padding: 12px 18px 20px; background: linear-gradient(transparent, var(--bg) 25%); }
+    .composer { width: min(100%, 920px); margin: 0 auto; padding: 10px; border: 1px solid var(--border); border-radius: 15px; background: var(--panel); box-shadow: 0 14px 40px color-mix(in srgb, #000 28%, transparent); }
+    .composer textarea { display: block; width: 100%; min-height: 58px; resize: none; padding: 8px 10px; border: 0; outline: 0; background: transparent; color: var(--text); }
+    .composer-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .text-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; }
+    .text-button:hover, .text-button:focus-visible { background: var(--panel-2); color: var(--text); }
+    .text-button svg { width: 14px; height: 14px; }
+    .send { margin-left: auto; padding: 9px 17px; border: 0; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-weight: 750; }
+
+    .modal-layer { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 18px; background: var(--backdrop); backdrop-filter: blur(6px); }
+    .modal-inner.compact-chat-modal { width: min(100%, 640px); max-height: calc(100dvh - 36px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow); }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border-bottom: 1px solid var(--border); }
+    .modal-title { margin: 0; font-size: 15px; }
+    .modal-close { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-size: 20px; }
+    .modal-close:hover, .modal-close:focus-visible { background: var(--panel-2); color: var(--text); }
+    .modal-bd { min-height: 0; overflow-y: auto; padding: 18px; }
+    .compact-shell { display: flex; flex-direction: column; gap: 15px; }
+    .compact-intro { display: flex; align-items: flex-start; gap: 13px; }
+    .compact-mark { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); border-radius: 11px; background: color-mix(in srgb, var(--accent) 9%, var(--panel)); color: var(--accent); }
+    .compact-mark svg { width: 20px; height: 20px; }
+    .compact-intro h2 { margin: 0 0 4px; font-size: 16px; }
+    .compact-intro p, .model-name, .transaction p, .safety p { margin: 0; color: var(--muted); }
+    .loading { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 160px; color: var(--muted); }
+    .spinner { width: 16px; height: 16px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .75s linear infinite; }
+    .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .stat { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--input); }
+    .stat span, .field > span { color: var(--muted); font-size: 11px; }
+    .stat strong { font-size: 16px; }
+    .model { padding: 13px; border: 1px solid var(--border); border-radius: 10px; }
+    .model legend { padding: 0 4px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    select, .segmented { min-height: 37px; border: 1px solid var(--border); border-radius: 7px; background: var(--input); color: var(--text); }
+    select { width: 100%; padding: 7px 9px; }
+    .segmented { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+    .segmented button { min-width: 72px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+    .segmented button + button { border-left: 1px solid var(--border); }
+    .segmented button.active { background: color-mix(in srgb, var(--accent) 13%, var(--input)); color: var(--text); }
+    .model-name { margin-top: 8px; font-size: 11px; }
+    .notice, .transaction, .safety { display: flex; align-items: flex-start; gap: 9px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--input); font-size: 12px; }
+    .notice { flex-direction: column; gap: 3px; }
+    .notice.info { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+    .notice.error, .transaction.rollback { border-color: color-mix(in srgb, var(--danger) 52%, var(--border)); }
+    .transaction.conflict { border-color: color-mix(in srgb, var(--warning) 52%, var(--border)); }
+    .notice.recovery, .transaction.success { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+    .transaction strong { display: block; margin-bottom: 2px; }
+    .transaction-icon { display: grid; place-items: center; width: 18px; min-height: 18px; flex: none; color: var(--accent); font-weight: 800; }
+    .transaction p, .safety p { font-size: 11px; }
+    .progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .progress span { position: relative; padding-top: 8px; color: var(--muted); font-size: 10px; text-align: center; }
+    .progress span::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; border-radius: 99px; background: var(--border); }
+    .progress span.active::before { background: var(--accent); }
+    .safety svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
+    .safety strong { color: var(--text); }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 18px; border-top: 1px solid var(--border); background: var(--panel); }
+    .btn { min-height: 38px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); cursor: pointer; }
+    .btn.primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 750; }
+    .btn:disabled { opacity: .42; cursor: not-allowed; }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 560px) {
+      .topbar { padding: 11px 13px; }
+      .runtime-pill span { display: none; }
+      .chat { padding: 24px 13px 20px; }
+      .message { max-width: 92%; }
+      .composer-wrap { padding: 8px 8px 12px; }
+      .modal-layer { padding: 8px; align-items: end; }
+      .modal-inner.compact-chat-modal { max-height: calc(100dvh - 16px); border-radius: 14px 14px 10px 10px; }
+      .modal-header { padding: 12px 14px; }
+      .modal-bd { padding: 14px; }
+      .compact-mark { width: 36px; height: 36px; }
+      .stats, .model-row { grid-template-columns: 1fr; }
+      .modal-footer { display: grid; grid-template-columns: 1fr; padding: 11px 14px; }
+      .btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand"><div class="logo">A0</div><div><strong>Agent Zero</strong><small>WebAssembly edition</small></div></div>
+      <div class="runtime-pill"><i></i><span>Browser runtime</span></div>
+    </header>
+
+    <section class="chat" aria-label="Chat conversation">
+      <div class="chat-kicker">A0 · WASM</div>
+      <h1>Architecture review</h1>
+      <div class="messages" id="messages">
+        <article class="message user"><label>You</label>Map the remaining WebAssembly parity gaps and preserve the implementation decisions.</article>
+        <article class="message"><label>Agent Zero</label>I’ve audited the runtime boundary, provider presets, plugin ports, and browser persistence. The compaction transaction is ready for review.</article>
+        <article class="message user"><label>You</label>Compact this context safely before we continue.</article>
+      </div>
+    </section>
+
+    <footer class="composer-wrap">
+      <div class="composer">
+        <textarea aria-label="Chat message" placeholder="Give Agent Zero a task…"></textarea>
+        <div class="composer-actions">
+          <button class="text-button" type="button"><span>＋</span><span>Files</span></button>
+          <button class="text-button" type="button"><span>◎</span><span>Set goal</span></button>
+          <button class="text-button" id="compact-action" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 8h7V3"/><path d="m3 3 8 8"/><path d="M20 16h-7v5"/><path d="m21 21-8-8"/></svg>
+            <span>Compact</span>
+          </button>
+          <button class="send" type="button">Send</button>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <div class="modal-layer" id="modal-layer" hidden>
+    <section class="modal-inner compact-chat-modal" id="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <header class="modal-header">
+        <h1 class="modal-title" id="modal-title">Compact Chat History</h1>
+        <button class="modal-close" id="modal-close" type="button" aria-label="Close compact chat dialog">×</button>
+      </header>
+      <div class="modal-bd">
+        <div class="compact-shell">
+          <section class="compact-intro">
+            <div class="compact-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h7V3"/><path d="m3 3 8 8"/><path d="M20 16h-7v5"/><path d="m21 21-8-8"/></svg></div>
+            <div><h2>Make more room to think</h2><p>Replace the conversation span with one bounded summary while keeping leading system instructions in place.</p></div>
+          </section>
+
+          <div class="notice recovery" id="recovery" hidden role="status"></div>
+          <div class="notice error" id="unavailable" hidden role="alert"><strong>Compaction is unavailable</strong><span>Chat history integration is not connected to this runtime.</span></div>
+          <div class="loading" id="loading" hidden role="status"><span class="spinner"></span><span>Reading this chat and checking for interrupted work…</span></div>
+
+          <div id="content">
+            <div class="stats">
+              <div class="stat"><span>Messages</span><strong id="message-count">8</strong></div>
+              <div class="stat"><span>Estimated tokens</span><strong id="token-count">2,480</strong></div>
+            </div>
+
+            <fieldset class="model" id="model-fieldset">
+              <legend>Summary model</legend>
+              <div class="model-row">
+                <label class="field"><span>Preset</span><select id="preset"><option>Current chat preset</option><option>Balanced</option><option>Deep reasoning</option></select></label>
+                <div class="field"><span>Role</span><div class="segmented" role="group" aria-label="Summary model role"><button class="active" type="button">Main</button><button type="button">Utility</button></div></div>
+              </div>
+              <p class="model-name">Using <strong>openai/gpt-5-mini</strong></p>
+            </fieldset>
+
+            <div class="notice info" id="too-short" hidden role="status"><strong>Not enough history yet</strong><span>Compaction becomes available at 1,000 estimated tokens and two conversation messages.</span></div>
+            <div class="transaction" id="transaction" hidden aria-live="polite"><div class="transaction-icon" id="transaction-icon"></div><div><strong id="transaction-title"></strong><p id="transaction-copy"></p></div></div>
+            <div class="progress" id="progress" hidden aria-hidden="true"><span data-phase="backup">Backup</span><span data-phase="summarizing">Summarize</span><span data-phase="prepared">Validate</span><span data-phase="history-written">Commit</span></div>
+            <div class="safety" id="safety"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg><p><strong>Transactional by design.</strong> A checksummed UTF-8 backup is written before summarization. Cancellation or any failed phase restores the original history.</p></div>
+          </div>
+        </div>
+      </div>
+      <footer class="modal-footer" data-modal-footer>
+        <button class="btn" id="cancel-run" type="button" hidden>Cancel compaction</button>
+        <button class="btn" id="dismiss" type="button">Cancel</button>
+        <button class="btn primary" id="submit" type="button">Compact history</button>
+      </footer>
+    </section>
+  </div>
+
+  <script type="module" src="./harness.js"></script>
+</body>
+</html>

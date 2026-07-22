@@ -152,6 +152,9 @@ const model = {
   cancelEdit() {
     this.editing = false;
     this.draft = "";
+    requestAnimationFrame(() => {
+      document.getElementById("goal-strip-edit-button")?.focus?.();
+    });
   },
 
   async saveEdit() {

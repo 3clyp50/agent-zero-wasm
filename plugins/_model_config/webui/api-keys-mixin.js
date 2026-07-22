@@ -112,31 +112,39 @@ export const apiKeysMethods = {
       return { ok: true };
     }
 
-    const res = await fetchApi(`${API_BASE}/api_keys`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'set', keys: normalized })
-    });
-    const data = await res.json();
-    if (!data?.ok) {
-      throw new Error(data?.error || 'Failed to save API keys.');
+    const payloadKeys = { ...normalized };
+    try {
+      const res = await fetchApi(`${API_BASE}/api_keys`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set', keys: payloadKeys })
+      });
+      const data = await res.json();
+      if (!data?.ok) {
+        throw new Error(data?.error || 'Failed to save API keys.');
+      }
+
+      // Accepted credentials are Worker-owned. Keep only masked status in
+      // Alpine state and clear every editable draft immediately.
+      const nextValues = { ...this.apiKeyValues };
+      const nextDirty = { ...this.apiKeyDirty };
+      for (const [provider, value] of Object.entries(normalized)) {
+        nextValues[provider] = '';
+        nextDirty[provider] = false;
+        this._setProviderHasKey(provider, !!value.trim());
+      }
+      this.apiKeyValues = nextValues;
+      this.apiKeyDirty = nextDirty;
+
+      // Settings receives a mask/empty marker, never the submitted value.
+      this._syncApiKeysToSettingsStore(normalized);
+      return data;
+    } finally {
+      for (const provider of Object.keys(normalized)) {
+        normalized[provider] = '';
+        payloadKeys[provider] = '';
+      }
     }
-
-    const nextValues = { ...this.apiKeyValues };
-    const nextDirty = { ...this.apiKeyDirty };
-    for (const [provider, value] of Object.entries(normalized)) {
-      nextValues[provider] = value;
-      nextDirty[provider] = false;
-      this._setProviderHasKey(provider, !!value.trim());
-    }
-    this.apiKeyValues = nextValues;
-    this.apiKeyDirty = nextDirty;
-
-    // Sync saved keys into the Settings store so Settings Save
-    // won't overwrite just-saved keys with stale empty values.
-    this._syncApiKeysToSettingsStore(normalized);
-
-    return data;
   },
 
   async saveApiKey(provider, value) {
@@ -149,24 +157,10 @@ export const apiKeysMethods = {
     }
   },
 
-  async revealApiKey(provider) {
-    const res = await fetchApi(`${API_BASE}/api_keys`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'reveal', provider })
-    });
-    const data = await res.json();
-    if (!data?.ok) {
-      throw new Error(data?.error || 'Failed to load API key.');
-    }
-    const value = data.value || '';
-    if (provider) {
-      this._ensureApiKeySlot(provider);
-      this.apiKeyValues = { ...this.apiKeyValues, [provider]: value };
-      this._setApiKeyDirty(provider, false);
-      this._setProviderHasKey(provider, !!value.trim());
-    }
-    return value;
+  async revealApiKey(_provider) {
+    // Browser keys are write-only. The eye toggle may reveal a new local draft,
+    // but an already stored key never crosses the Worker boundary again.
+    return '';
   },
 
   async persistApiKeysForConfig(config) {

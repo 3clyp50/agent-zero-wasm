@@ -19,26 +19,50 @@ WEBUI_ROOT = REPO_ROOT / "webui"
 WASM_ROOT = REPO_ROOT / "wasm"
 PLUGINS_ROOT = REPO_ROOT / "plugins"
 EXTENSIONS_ROOT = REPO_ROOT / "extensions"
+PLUGIN_REGISTRY_PATH = WASM_ROOT / "plugin-registry.json"
+
+_PLUGIN_REGISTRY = json.loads(PLUGIN_REGISTRY_PATH.read_text(encoding="utf-8"))
+PLUGIN_PORT_IDS = frozenset(
+    {
+        "_model_config", "_onboarding", "_oauth", "_skills", "_commands",
+        "_memory", "_goal", "_chat_compaction", "_whisper_stt",
+    }
+)
+if {item.get("id") for item in _PLUGIN_REGISTRY.get("plugins", [])} != PLUGIN_PORT_IDS:
+    raise RuntimeError("WASM plugin registry does not match the fixed browser allowlist")
+_PLUGIN_ASSET_SUFFIXES = frozenset(
+    {
+        ".css", ".gif", ".html", ".ico", ".jpeg", ".jpg", ".js", ".json",
+        ".mjs", ".otf", ".png", ".svg", ".ttf", ".webp", ".woff", ".woff2",
+    }
+)
 
 _INDEX_MODULE = '<script type="module" src="index.js"></script>'
 _BRIDGE_MODULE = '<script type="module" src="/wasm/bridge.js"></script>'
+_WASM_BOUNDARY_STYLE = """<style id="wasm-runtime-boundaries">
+        /* Plugin installation needs a trusted host filesystem and is not a browser port. */
+        #plugins-plugin-hub-tab { display: none !important; }
+        /* The fixed public registry is resolved synchronously before Pyodide starts. */
+        #plugin-list-tabs ~ div .plugins-toolbar + .loading { display: none !important; }
+    </style>"""
 _RUNTIME_ID = 'id: "{{runtime_id}}",'
 _RUNTIME_CAPABILITIES = {
     "browser": False,
-    "chatTransfer": False,
-    "contextInspector": False,
+    "chatTransfer": True,
+    "contextInspector": True,
     "desktop": False,
     "editor": False,
-    "historyInspector": False,
+    "historyInspector": True,
     "mcp": False,
-    "memory": False,
-    "nudge": False,
-    "pause": False,
-    "plugins": False,
-    "projects": False,
+    "memory": True,
+    "nudge": True,
+    "pause": True,
+    "plugins": True,
+    "projects": True,
     "remoteControl": False,
     "restart": False,
-    "tasks": False,
+    "tasks": True,
+    "chat_compaction": True,
 }
 _UI_CONTROL_VISIBILITY = {
     "projectSelector": {"mobile": True, "desktop": True},
@@ -69,6 +93,9 @@ def render_index() -> bytes:
     )
     source = source.replace(_RUNTIME_ID, runtime_target, 1)
     source = source.replace(_INDEX_MODULE, f"{_BRIDGE_MODULE}\n    {_INDEX_MODULE}", 1)
+    if "</head>" not in source:
+        raise RuntimeError("webui/index.html is missing the closing head tag")
+    source = source.replace("</head>", f"    {_WASM_BOUNDARY_STYLE}\n</head>", 1)
 
     replacements = {
         "{{version_no}}": "WASM",
@@ -117,21 +144,52 @@ def resolve_asset(raw_path: str) -> Path:
     if mount == "wasm":
         root = WASM_ROOT
         relative = parts[1:]
+        if (
+            not relative
+            or (
+                relative != ("agent.py",)
+                and (
+                    relative[-1].startswith("test_")
+                    or Path(relative[-1]).suffix.lower() not in _PLUGIN_ASSET_SUFFIXES
+                )
+            )
+        ):
+            raise FileNotFoundError(raw_path)
     elif mount == "plugins":
         if len(parts) < 4:
             raise FileNotFoundError(raw_path)
-        asset_parts = parts[2:]
-        browser_asset = asset_parts[0] == "webui"
-        extension_asset = asset_parts[:2] == ("extensions", "webui")
-        if not browser_asset and not extension_asset:
+        plugin_id = parts[1]
+        if plugin_id not in PLUGIN_PORT_IDS:
             raise FileNotFoundError(raw_path)
-        root = PLUGINS_ROOT
-        relative = parts[1:]
+        asset_parts = parts[2:]
+        plugin_root = PLUGINS_ROOT / plugin_id
+        if asset_parts[0] == "webui":
+            root = plugin_root / "webui"
+            relative = asset_parts[1:]
+        elif asset_parts[0] == "wasm":
+            root = plugin_root / "wasm"
+            relative = asset_parts[1:]
+        elif asset_parts[:2] == ("extensions", "webui"):
+            root = plugin_root / "extensions" / "webui"
+            relative = asset_parts[2:]
+        else:
+            raise FileNotFoundError(raw_path)
+        if (
+            not relative
+            or relative[-1].startswith("test_")
+            or Path(relative[-1]).suffix.lower() not in _PLUGIN_ASSET_SUFFIXES
+        ):
+            raise FileNotFoundError(raw_path)
     elif mount == "extensions":
         if len(parts) < 3 or parts[1] != "webui":
             raise FileNotFoundError(raw_path)
         root = EXTENSIONS_ROOT
         relative = parts[1:]
+        if (
+            relative[-1].startswith("test_")
+            or Path(relative[-1]).suffix.lower() not in _PLUGIN_ASSET_SUFFIXES
+        ):
+            raise FileNotFoundError(raw_path)
     else:
         root = WEBUI_ROOT
         relative = parts

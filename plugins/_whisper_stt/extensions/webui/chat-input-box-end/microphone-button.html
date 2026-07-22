@@ -1,0 +1,13 @@
+<div x-data>
+  <template x-if="$store.whisperStt?.supported">
+    <template x-teleport="#chat-buttons-wrapper">
+      <button type="button" class="chat-button mic-idle" id="microphone-button"
+              aria-label="Start browser speech input" aria-pressed="false"
+              @click="$store.whisperStt.handleMicrophoneClick()"
+              x-init="$store.whisperStt.updateMicrophoneButtonUI()"
+              x-effect="$store.whisperStt.updateMicrophoneButtonUI()">
+        <span class="material-symbols-outlined" aria-hidden="true">mic</span>
+      </button>
+    </template>
+  </template>
+</div>

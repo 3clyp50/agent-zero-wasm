@@ -1,0 +1,14 @@
+<div x-data x-init="$store.whisperStt?.initRuntime()" x-show="$store.whisperStt">
+  <section class="voice-plugin-card">
+    <div class="voice-plugin-card-header">
+      <div><div class="voice-plugin-title">Browser Speech Recognition</div><div class="voice-plugin-description">Browser/vendor speech input under the <code>_whisper_stt</code> plugin boundary. Agent Zero stores no audio.</div></div>
+      <span class="voice-plugin-badge" :class="`is-${$store.whisperStt.statusClass}`" x-text="$store.whisperStt.statusText"></span>
+    </div>
+    <div class="voice-plugin-meta">
+      <div class="voice-plugin-meta-row"><span>Language</span><span x-text="$store.whisperStt.languageLabel"></span></div>
+      <div class="voice-plugin-meta-row"><span>Final text</span><span x-text="$store.whisperStt.messageModeLabel"></span></div>
+      <div class="voice-plugin-meta-row"><span>Privacy</span><span>Browser/vendor controlled</span></div>
+    </div>
+    <div class="voice-plugin-actions"><button type="button" class="button" @click="$store.whisperStt.openConfig()">Configure</button><button type="button" class="button" @click="$store.whisperStt.openPanel()">Status</button></div>
+  </section>
+</div>

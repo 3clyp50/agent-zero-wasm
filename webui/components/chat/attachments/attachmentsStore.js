@@ -1,6 +1,10 @@
 import { createStore } from "/js/AlpineStore.js";
 import { fetchApi } from "/js/api.js";
 import { store as imageViewerStore } from "../../modals/image-viewer/image-viewer-store.js";
+import {
+  collectDroppedEntryFiles,
+  planAttachmentBatch,
+} from "/components/chat/attachments/folder-attachments.js";
 
 const model = {
   // State properties
@@ -26,7 +30,9 @@ const model = {
     if (this.validateDuplicates(attachment)) {
       this.attachments.push(attachment);
       this.updateAttachmentState();
+      return true;
     }
+    return false;
   },
 
   removeAttachment(index) {
@@ -42,10 +48,12 @@ const model = {
   },
 
   validateDuplicates(newAttachment) {
-    // Check if attachment already exists based on name and size
+    // Folder siblings may share a basename; the safe browser-relative path is
+    // the attachment identity while flat files retain their existing name.
+    const newPath = newAttachment.relativePath || newAttachment.name;
     const isDuplicate = this.attachments.some(
       (existing) =>
-        existing.name === newAttachment.name &&
+        (existing.relativePath || existing.name) === newPath &&
         existing.file &&
         newAttachment.file &&
         existing.file.size === newAttachment.file.size
@@ -118,14 +126,15 @@ const model = {
         dragCounter = 0;
         this.hideDragDropOverlay();
 
-        let files = [];
+        let dropped = { files: [], rejected: [] };
         try {
-          files = await this.getDroppedFiles(dataTransfer);
+          dropped = await this.getDroppedFiles(dataTransfer);
         } catch (error) {
           console.error("Failed to read dropped files:", error);
-          files = Array.from(dataTransfer?.files || []);
+          dropped.files = Array.from(dataTransfer?.files || []);
         }
-        this.handleFiles(files);
+        const result = this.handleFiles(dropped.files);
+        this.notifyRejectedFiles([...(dropped.rejected || []), ...result.rejected]);
       },
       false
     );
@@ -193,6 +202,8 @@ const model = {
         file: file,
         type: "image",
         name: filename,
+        baseName: filename,
+        relativePath: filename,
         extension: "png",
         displayInfo: this.getAttachmentDisplayInfo(file),
       };
@@ -215,8 +226,10 @@ const model = {
   // Update handleFileUpload to use the attachments store
   handleFileUpload(event) {
     const files = event.target.files;
-    this.handleFiles(files);
+    const result = this.handleFiles(files);
+    this.notifyRejectedFiles(result.rejected);
     event.target.value = ""; // clear uploader selection to fix issue where same file is ignored the second time
+    return result;
   },
 
   async getDroppedFiles(dataTransfer) {
@@ -230,67 +243,24 @@ const model = {
       .filter(Boolean);
 
     if (!entries.length) {
-      return Array.from(dataTransfer?.files || []);
+      return { files: Array.from(dataTransfer?.files || []), rejected: [] };
     }
 
-    const nested = await Promise.all(
-      entries.map((entry) => this.readEntryFiles(entry))
-    );
-    const files = nested.flat();
-    return files.length ? files : Array.from(dataTransfer?.files || []);
-  },
-
-  async readEntryFiles(entry) {
-    if (entry.isFile) {
-      return await new Promise((resolve, reject) => {
-        entry.file(
-          (file) => resolve([file]),
-          (error) => reject(error)
-        );
-      });
+    const result = await collectDroppedEntryFiles(entries);
+    if (!result.files.length && !result.rejected.length) {
+      return { files: Array.from(dataTransfer?.files || []), rejected: [] };
     }
-
-    if (!entry.isDirectory) return [];
-
-    const reader = entry.createReader();
-    const childEntries = await this.readAllDirectoryEntries(reader);
-    const nested = await Promise.all(
-      childEntries.map((child) => this.readEntryFiles(child))
-    );
-    return nested.flat();
-  },
-
-  async readAllDirectoryEntries(reader) {
-    const entries = [];
-
-    return await new Promise((resolve, reject) => {
-      const readBatch = () => {
-        reader.readEntries(
-          (batch) => {
-            if (!batch.length) {
-              resolve(entries);
-              return;
-            }
-            entries.push(...batch);
-            readBatch();
-          },
-          (error) => reject(error)
-        );
-      };
-
-      readBatch();
-    });
+    return result;
   },
 
   // File handling logic (moved from index.js)
   handleFiles(files) {
-    const fileList = Array.from(files || []);
-    console.log("handleFiles called with", fileList.length, "files");
-    fileList.forEach((file) => {
-      if (!file?.name) return;
-
-      console.log("Processing file:", file.name, file.type);
-      const ext = file.name.split(".").pop().toLowerCase();
+    const plan = planAttachmentBatch(files, this.attachments);
+    const added = [];
+    for (const descriptor of plan.accepted) {
+      const { file, baseName, relativePath } = descriptor;
+      const dot = baseName.lastIndexOf(".");
+      const ext = dot > -1 ? baseName.slice(dot + 1).toLowerCase() : "";
       const isImage = ["jpg", "jpeg", "png", "bmp", "gif", "webp", "svg"].includes(
         ext
       );
@@ -298,24 +268,35 @@ const model = {
       const attachment = {
         file: file,
         type: isImage ? "image" : "file",
-        name: file.name,
+        name: relativePath,
+        baseName,
+        relativePath,
         extension: ext,
-        displayInfo: this.getAttachmentDisplayInfo(file),
+        displayInfo: null,
       };
+      attachment.displayInfo = this.getAttachmentDisplayInfo(attachment);
+      if (!this.addAttachment(attachment)) continue;
+      added.push(attachment);
 
       if (isImage) {
-        // Read image as data URL for preview
+        // Attachment order is committed before asynchronous preview decoding.
         const reader = new FileReader();
         reader.onload = (e) => {
           attachment.url = e.target.result;
-          this.addAttachment(attachment);
         };
         reader.readAsDataURL(file);
-      } else {
-        // For non-image files, add directly
-        this.addAttachment(attachment);
       }
-    });
+    }
+    return { accepted: added, rejected: plan.rejected };
+  },
+
+  notifyRejectedFiles(rejected) {
+    if (!rejected?.length || typeof globalThis.toast !== "function") return;
+    const count = rejected.length;
+    globalThis.toast(
+      `${count} attachment${count === 1 ? " was" : "s were"} skipped because of folder path, duplicate, count, or size limits.`,
+      "warning",
+    );
   },
 
   // Get attachments for sending message
@@ -363,7 +344,7 @@ const model = {
         return attachment.url || URL.createObjectURL(attachment.file);
       } else {
         // For non-image files, use server URL to get appropriate icon
-        return this.getServerImgUrl(attachment.name);
+        return this.getServerImgUrl(attachment.baseName || attachment.file.name);
       }
     }
     return null;
@@ -437,12 +418,13 @@ const model = {
       };
     } else {
       // attachment is object (from current session)
-      const isImage = this.isImageFile(attachment.name);
-      const filename = attachment.name;
-      const extension = filename.split(".").pop() || "";
+      const filename = attachment.relativePath || attachment.name;
+      const uploadName = attachment.baseName || attachment.file?.name || filename;
+      const isImage = this.isImageFile(uploadName);
+      const extension = uploadName.split(".").pop() || "";
       const previewUrl = isImage
-        ? this.getServerImgUrl(attachment.name)
-        : this.getFilePreviewUrl(attachment.name);
+        ? this.getServerImgUrl(uploadName)
+        : this.getFilePreviewUrl(uploadName);
       return {
         filename: filename,
         extension: extension.toUpperCase(),
@@ -450,10 +432,10 @@ const model = {
         previewUrl: previewUrl,
         clickHandler: () => {
           if (attachment.type === "image") {
-            const imageUrl = this.getServerImgUrl(attachment.name);
-            imageViewerStore.open(imageUrl, { name: attachment.name });
+            const imageUrl = this.getServerImgUrl(uploadName);
+            imageViewerStore.open(imageUrl, { name: filename });
           } else {
-            this.downloadAttachment(attachment.name);
+            this.downloadAttachment(uploadName);
           }
         },
       };

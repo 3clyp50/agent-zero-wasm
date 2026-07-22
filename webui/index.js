@@ -17,6 +17,7 @@ import { store as syncStore } from "/components/sync/sync-store.js"
 import { store as welcomeStore } from "/components/welcome/welcome-store.js";
 import { store as modelGateStore } from "/components/chat/model-gate-store.js";
 import { getUserHour12, getUserTimezone } from "/js/time-utils.js";
+import { buildAttachmentManifest } from "/components/chat/attachments/folder-attachments.js";
 
 globalThis.fetchApi = api.fetchApi; // TODO - backward compatibility for non-modular scripts, remove once refactored to alpine
 
@@ -124,6 +125,10 @@ export async function sendMessage(options = {}) {
         formData.append("text", message);
         formData.append("context", sendContext);
         formData.append("message_id", messageId);
+        formData.append(
+          "attachment_manifest",
+          JSON.stringify(buildAttachmentManifest(attachmentsWithUrls)),
+        );
 
         for (let i = 0; i < attachmentsWithUrls.length; i++) {
           formData.append("attachments", attachmentsWithUrls[i].file);

@@ -17,17 +17,34 @@
 
       <div class="skills-toolbar">
         <label class="skills-search">
-          <span class="material-symbols-outlined">search</span>
+          <span class="material-symbols-outlined" aria-hidden="true">search</span>
           <input
             type="text"
             x-model.trim="search"
             placeholder="Search skills"
+            aria-label="Search skills"
           >
         </label>
 
         <div class="skills-actions">
+          <input
+            x-ref="skillImportInput"
+            class="skills-file-input"
+            type="file"
+            accept="text/markdown,.md"
+            @change="importSkillFile($event)"
+          >
+          <button
+            type="button"
+            class="button"
+            @click="$refs.skillImportInput.click()"
+            :disabled="loadingCatalog || mutatingChat || importingSkill || !chatContextAvailable"
+          >
+            <span class="icon material-symbols-outlined" aria-hidden="true">upload_file</span>
+            Import SKILL.md
+          </button>
           <button type="button" class="button" @click="loadCatalog()" :disabled="loadingCatalog || mutatingChat">
-            <span class="icon material-symbols-outlined">refresh</span>
+            <span class="icon material-symbols-outlined" aria-hidden="true">refresh</span>
             Refresh
           </button>
         </div>
@@ -50,13 +67,24 @@
               </div>
               <div class="skills-row-actions">
                 <button
+                  x-show="isImported(entry)"
                   type="button"
                   class="button icon-button"
-                  title="Open skill"
-                  aria-label="Open skill"
+                  :title="'Remove imported skill ' + labelForEntry(entry)"
+                  :aria-label="'Remove imported skill ' + labelForEntry(entry)"
+                  :disabled="mutatingChat"
+                  @click.prevent.stop="removeImportedSkill(entry)"
+                >
+                  <span class="icon material-symbols-outlined" aria-hidden="true">delete</span>
+                </button>
+                <button
+                  type="button"
+                  class="button icon-button"
+                  :title="'Open skill ' + labelForEntry(entry)"
+                  :aria-label="'Open skill ' + labelForEntry(entry)"
                   @click="openSkill(entry)"
                 >
-                  <span class="icon material-symbols-outlined">article</span>
+                  <span class="icon material-symbols-outlined" aria-hidden="true">article</span>
                 </button>
               </div>
             </div>
@@ -71,7 +99,7 @@
         <div class="skills-panel-subtitle" x-text="allSkillsSubtitle()"></div>
 
         <div class="skills-loading" x-show="loadingCatalog">
-          <span class="material-symbols-outlined spinning">progress_activity</span>
+          <span class="material-symbols-outlined spinning" aria-hidden="true">progress_activity</span>
           <span>Loading skills...</span>
         </div>
 
@@ -88,11 +116,15 @@
                 'is-hidden': isHidden(skill),
               }"
             >
-              <label class="skills-checkbox" :title="isSelected(skill) ? 'Loaded in this chat' : 'Load skill into this chat'">
+              <label
+                class="skills-checkbox"
+                :title="isSelected(skill) ? 'Loaded skill ' + (skill.name || '(unnamed skill)') : 'Load skill ' + (skill.name || '(unnamed skill)') + ' into this chat'"
+              >
                 <input
                   type="checkbox"
                   :checked="isSelected(skill)"
                   :disabled="isPinDisabled(skill)"
+                  :aria-label="isSelected(skill) ? 'Loaded skill ' + (skill.name || '(unnamed skill)') : 'Load skill ' + (skill.name || '(unnamed skill)') + ' into this chat'"
                   @change="togglePinnedSkill(skill, $event.target.checked)"
                 >
               </label>
@@ -116,16 +148,16 @@
                   :disabled="isVisibilityDisabled()"
                   @click.prevent.stop="toggleVisibility(skill)"
                 >
-                  <span class="icon material-symbols-outlined" x-text="visibilityButtonIcon(skill)"></span>
+                  <span class="icon material-symbols-outlined" aria-hidden="true" x-text="visibilityButtonIcon(skill)"></span>
                 </button>
                 <button
                   type="button"
                   class="button icon-button"
-                  title="Open skill"
-                  aria-label="Open skill"
+                  :title="'Open skill ' + (skill.name || '(unnamed skill)')"
+                  :aria-label="'Open skill ' + (skill.name || '(unnamed skill)')"
                   @click.prevent.stop="openSkill(skill)"
                 >
-                  <span class="icon material-symbols-outlined">article</span>
+                  <span class="icon material-symbols-outlined" aria-hidden="true">article</span>
                 </button>
               </div>
             </div>
@@ -174,6 +206,10 @@
       gap: 0.5rem;
       flex-wrap: wrap;
       margin-left: auto;
+    }
+
+    .skills-file-input {
+      display: none;
     }
 
     .skills-section {
@@ -270,14 +306,18 @@
 
     .skills-checkbox {
       display: inline-flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: center;
-      width: 1.25rem;
-      margin-top: 0.1rem;
+      width: 2.75rem;
+      min-width: 44px;
+      min-height: 44px;
+      margin-top: 0;
     }
 
     .skills-checkbox input {
-      margin: 0.1rem 0 0;
+      width: 1rem;
+      height: 1rem;
+      margin: 0;
       accent-color: var(--color-primary);
     }
 

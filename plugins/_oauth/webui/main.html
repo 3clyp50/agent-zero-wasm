@@ -1,0 +1,43 @@
+<html>
+<head>
+  <title>OAuth Connections</title>
+</head>
+<body>
+  <div class="wasm-oauth-gate" x-data>
+    <span class="wasm-oauth-icon material-symbols-outlined" aria-hidden="true">shield_lock</span>
+    <div class="wasm-oauth-copy">
+      <h2>OAuth is unavailable in WebAssembly</h2>
+      <p>
+        Account login needs a protected backend callback, private token storage,
+        refresh handling, and a credentialed provider proxy. A standalone
+        browser tab cannot safely provide that boundary.
+      </p>
+      <p>
+        Use the offline demo or configure a browser-accessible provider with an
+        API key held only in the provider Worker. No OAuth login has been started.
+      </p>
+      <button type="button" class="button"
+              @click="openModal('/wasm/components/runtime-settings.html')">
+        Open browser runtime settings
+      </button>
+    </div>
+  </div>
+
+  <style>
+    .wasm-oauth-gate {
+      display: flex; align-items: flex-start; gap: 1rem; padding: 1rem;
+      border: 1px solid var(--color-border); border-radius: 0.85rem;
+      background: color-mix(in srgb, var(--color-panel) 90%, transparent);
+    }
+    .wasm-oauth-icon { color: var(--color-text-muted); font-size: 2rem; }
+    .wasm-oauth-copy { display: grid; gap: 0.75rem; }
+    .wasm-oauth-copy h2, .wasm-oauth-copy p { margin: 0; }
+    .wasm-oauth-copy p { color: var(--color-text-muted); line-height: 1.55; }
+    .wasm-oauth-copy .button { justify-self: start; }
+    @media (max-width: 600px) {
+      .wasm-oauth-gate { flex-direction: column; }
+      .wasm-oauth-copy .button { justify-self: stretch; }
+    }
+  </style>
+</body>
+</html>

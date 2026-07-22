@@ -186,6 +186,29 @@
         flex: 1 1 auto;
         justify-content: center;
       }
+
+      .preset-name-field.field,
+      .preset-model-section .field {
+        display: flex;
+        align-items: stretch;
+        flex-direction: column;
+        gap: 0.35rem;
+      }
+
+      .preset-name-field .field-label,
+      .preset-model-section .field-label {
+        padding-right: 0;
+      }
+
+      .preset-name-field .field-control,
+      .preset-model-section .field-control,
+      .preset-name-field input,
+      .preset-model-section input,
+      .preset-model-section select,
+      .preset-model-section textarea {
+        width: 100%;
+        min-width: 0;
+      }
     }
   </style>
 </body>

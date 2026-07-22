@@ -5,7 +5,6 @@ import {
   toastFrontendSuccess,
 } from "/components/notifications/notification-store.js";
 import { store as chatsStore } from "/components/sidebar/chats/chats-store.js";
-import { store as fileBrowserStore } from "/components/modals/file-browser/file-browser-store.js";
 
 const COMMANDS_API_PATH = "/plugins/_commands/commands";
 const MAIN_MODAL_PATH = "/plugins/_commands/webui/main.html";
@@ -44,20 +43,7 @@ function sanitizeCommandName(rawName) {
     .replace(/^[-_]+|[-_]+$/g, "");
 }
 
-function buildDefaultBody(commandType = "text") {
-  if (commandType === "script") {
-    return [
-      "def run(payload):",
-      "    args = payload.get('arguments', {})",
-      "    flags = args.get('flags', {})",
-      "    positional = args.get('positional', [])",
-      "    return {",
-      "        'text': f\"Script command received args: {positional} flags: {flags}\",",
-      "        'effects': [],",
-      "    }",
-      "",
-    ].join("\n");
-  }
+function buildDefaultBody() {
   return "Describe the work to perform here.\n\n{raw}";
 }
 
@@ -104,17 +90,11 @@ const model = {
   },
 
   get editorBodyLabel() {
-    return this.editor.commandType === "script" ? "Python hook" : "Text template";
+    return "Text template";
   },
 
   openManager(options = {}) {
-    const hasExplicitScope = Object.prototype.hasOwnProperty.call(options, "projectName");
-
-    this.pendingScope = hasExplicitScope
-      ? {
-          projectName: options.projectName || "",
-        }
-      : null;
+    this.pendingScope = null;
 
     this.pendingCreate =
       options.openEditor || options.prefillName
@@ -162,19 +142,11 @@ const model = {
   },
 
   async loadProjects() {
-    try {
-      const response = await callJsonApi("projects", { action: "list_options" });
-      this.projects = Array.isArray(response?.data) ? response.data : [];
-    } catch {
-      this.projects = [];
-    }
+    this.projects = [];
   },
 
-  normalizeProject(projectName) {
-    if (!projectName) return "";
-    return (this.projects || []).some((project) => project?.key === projectName)
-      ? projectName
-      : "";
+  normalizeProject() {
+    return "";
   },
 
   async resolveInitialScope() {
@@ -189,8 +161,7 @@ const model = {
       project_name: "",
     };
 
-    const preferredScope = this.pendingScope || scopeInfo?.scope || {};
-    this.projectName = this.normalizeProject(preferredScope.project_name || "");
+    this.projectName = "";
     this.pendingScope = null;
   },
 
@@ -255,35 +226,14 @@ const model = {
     }
   },
 
-  async browseScopeFolder() {
-    try {
-      const response = await callJsonApi(COMMANDS_API_PATH, {
-        action: "scope_info",
-        project_name: this.projectName || "",
-        ensure_directory: true,
-      });
-      if (response?.scope?.directory_path) {
-        await fileBrowserStore.open(response.scope.directory_path);
-      }
-    } catch (error) {
-      console.error("Failed to open scope folder:", error);
-      notifyError(error?.message || "Failed to open scope folder.");
-    }
-  },
-
   async openCreateCommand(options = {}) {
-    if (Object.prototype.hasOwnProperty.call(options, "projectName")) {
-      this.projectName = this.normalizeProject(options.projectName || "");
-      await this.loadCommands();
-    }
-
     const suggestedName = sanitizeCommandName(options.name || "");
     this.editor = {
       ...createEmptyEditor(),
       mode: "create",
       name: suggestedName,
       commandType: "text",
-      body: buildDefaultBody("text"),
+      body: buildDefaultBody(),
     };
     this.editorSnapshot = this._serializeEditor();
     await this.openEditorModal();
@@ -306,8 +256,8 @@ const model = {
         name: loaded.name || "",
         description: loaded.description || "",
         argumentHint: loaded.argument_hint || "",
-        commandType: loaded.command_type || "text",
-        includeHistory: Boolean(loaded.include_history),
+        commandType: "text",
+        includeHistory: false,
         body: loaded.body || "",
         extraFrontmatter: loaded.frontmatter_extra || {},
       };
@@ -372,13 +322,9 @@ const model = {
     await window.closeModal?.(EDITOR_MODAL_PATH);
   },
 
-  setEditorType(nextType) {
-    const normalizedType = nextType === "script" ? "script" : "text";
-    if (this.editor.commandType === normalizedType) return;
-    this.editor.commandType = normalizedType;
-    this.editor.includeHistory =
-      normalizedType === "script" ? this.editor.includeHistory : false;
-    this.editor.body = buildDefaultBody(normalizedType);
+  setEditorType() {
+    this.editor.commandType = "text";
+    this.editor.includeHistory = false;
   },
 
   async saveEditor() {
@@ -392,11 +338,8 @@ const model = {
         name: this.editor.name || "",
         description: this.editor.description || "",
         argument_hint: this.editor.argumentHint || "",
-        command_type: this.editor.commandType || "text",
-        include_history:
-          this.editor.commandType === "script" ? Boolean(this.editor.includeHistory) : false,
+        command_type: "text",
         body: this.editor.body || "",
-        extra_frontmatter: this.editor.extraFrontmatter || {},
       });
 
       this.editor.path = response?.command?.path || "";
@@ -427,10 +370,8 @@ const model = {
       name: this.editor.name || "",
       description: this.editor.description || "",
       argumentHint: this.editor.argumentHint || "",
-      commandType: this.editor.commandType || "text",
-      includeHistory: Boolean(this.editor.includeHistory),
+      commandType: "text",
       body: this.editor.body || "",
-      extraFrontmatter: this.editor.extraFrontmatter || {},
     });
   },
 };

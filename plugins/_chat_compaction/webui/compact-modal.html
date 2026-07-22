@@ -1,390 +1,325 @@
-<html>
+<html class="compact-chat-modal">
 <head>
-  <title>Compact Chat</title>
-</head>
-<body>
-  <div x-data x-show="$store.compactStore?.showModal" style="display: none;">
-    <div class="modal-overlay" @click="$store.compactStore?.closeModal()">
-      <div class="modal-container" @click.stop>
-        <div class="modal-header">
-          <h3>Compact Chat History</h3>
-          <button class="modal-close" @click="$store.compactStore?.closeModal()">
-            <span class="material-symbols-outlined">close</span>
-          </button>
-        </div>
-        
-        <div class="modal-content">
-          <template x-if="$store.compactStore?.stats">
-            <div class="stats-container">
-              <p class="stats-description">
-                This will summarize your entire conversation into a single optimized message.
-              </p>
-              
-              <div class="stats-grid">
-                <div class="stat-item">
-                  <span class="stat-label">Messages</span>
-                  <span class="stat-value" x-text="$store.compactStore?.stats?.message_count"></span>
-                </div>
-                <div class="stat-item">
-                  <span class="stat-label">Tokens</span>
-                  <span class="stat-value" x-text="$store.compactStore?.stats?.token_count?.toLocaleString()"></span>
-                </div>
-              </div>
-
-              <!-- Model selection -->
-              <div class="model-section">
-                <div class="model-section-label">Model</div>
-
-                <div class="model-controls">
-                  <!-- Preset dropdown -->
-                  <select class="compact-select"
-                          x-model="$store.compactStore.selectedPresetName">
-                    <option value="">Current</option>
-                    <template x-for="preset in $store.compactStore.presets" :key="preset.name">
-                      <option :value="preset.name" x-text="preset.name"></option>
-                    </template>
-                  </select>
-
-                  <!-- Chat / Utility toggle -->
-                  <div class="model-type-toggle">
-                    <button :class="{ active: $store.compactStore.useChatModel }"
-                            @click="$store.compactStore.useChatModel = true">
-                      Chat
-                    </button>
-                    <button :class="{ active: !$store.compactStore.useChatModel }"
-                            @click="$store.compactStore.useChatModel = false">
-                      Utility
-                    </button>
-                  </div>
-                </div>
-
-                <div class="model-name" x-text="$store.compactStore.selectedModelDisplay"></div>
-              </div>
-              
-              <template x-if="!$store.compactStore?.canCompact">
-                <div class="stats-info">
-                  <span class="material-symbols-outlined">info</span>
-                  <span>Conversation is too short to compact (minimum 1,000 tokens).</span>
-                </div>
-              </template>
-
-              <div class="stats-warning">
-                <span class="material-symbols-outlined">warning</span>
-                <span>This action cannot be undone. The original conversation will be replaced with a summary.</span>
-              </div>
-            </div>
-          </template>
-          
-          <template x-if="!$store.compactStore?.stats">
-            <div class="stats-loading">
-              <span class="loading-spinner"></span>
-              <span>Loading statistics...</span>
-            </div>
-          </template>
-        </div>
-        
-        <div class="modal-footer">
-          <button class="button secondary" @click="$store.compactStore?.closeModal()">
-            Cancel
-          </button>
-          <button 
-            class="button primary danger" 
-            @click="$store.compactStore?.compact()"
-            :disabled="$store.compactStore?.compacting || !$store.compactStore?.canCompact"
-          >
-            <template x-if="$store.compactStore?.compacting">
-              <span class="loading-spinner"></span>
-            </template>
-            <span>Compact</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <style>
-    .modal-overlay {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0, 0, 0, 0.5);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-    }
-    
-    .modal-container {
-      background: var(--color-background-elevated);
-      border-radius: var(--border-radius-md);
-      box-shadow: var(--shadow-lg);
-      width: 90%;
-      max-width: 640px;
-      max-height: 90vh;
-      overflow-y: auto;
-    }
-    
-    .modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: var(--spacing-md) var(--spacing-lg);
-      border-bottom: 1px solid var(--color-border);
-    }
-    
-    .modal-header h3 {
-      margin: 0;
-      font-size: 1.1rem;
-      font-weight: 600;
-    }
-    
-    .modal-close {
-      background: transparent;
-      border: none;
-      cursor: pointer;
-      padding: var(--spacing-xs);
-      border-radius: var(--border-radius-sm);
-      color: var(--color-text-secondary);
-      transition: color 0.2s;
-    }
-    
-    .modal-close:hover {
-      color: var(--color-text);
-    }
-    
-    .modal-content {
-      padding: var(--spacing-lg);
-    }
-    
-    .stats-description {
-      margin: 0 0 var(--spacing-md) 0;
-      color: var(--color-text-secondary);
-      font-size: 0.9rem;
-    }
-    
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: var(--spacing-md);
-      margin-bottom: var(--spacing-lg);
-    }
-    
-    .stat-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: var(--spacing-md);
-      background: var(--color-background-muted);
-      border-radius: var(--border-radius-md);
-    }
-    
-    .stat-label {
-      font-size: 0.75rem;
-      color: var(--color-text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: var(--spacing-xs);
-    }
-    
-    .stat-value {
-      font-size: 1.25rem;
-      font-weight: 600;
-      color: var(--color-text);
-    }
-
-    /* ── Model selection ── */
-    .model-section {
-      margin-bottom: var(--spacing-lg);
-    }
-
-    .model-section-label {
-      font-size: 0.75rem;
-      color: var(--color-text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: var(--spacing-sm);
-    }
-
-    .model-controls {
-      display: flex;
-      gap: var(--spacing-sm);
-      margin-bottom: var(--spacing-sm);
-    }
-
-    .compact-select {
-      flex: 1;
-      min-width: 0;
-      padding: 6px 10px;
-      border-radius: var(--border-radius-md);
-      border: 1px solid var(--color-border);
-      background: var(--color-background-muted);
-      color: var(--color-text);
-      font-size: 0.85rem;
-      cursor: pointer;
-      appearance: auto;
-    }
-
-    .compact-select:focus {
-      outline: none;
-      border-color: var(--color-primary, #3b82f6);
-    }
-
-    .model-type-toggle {
-      display: flex;
-      border-radius: var(--border-radius-md);
-      border: 1px solid var(--color-border);
-      overflow: hidden;
-      flex-shrink: 0;
-    }
-
-    .model-type-toggle button {
-      padding: 6px 14px;
-      border: none;
-      background: var(--color-background-muted);
-      color: var(--color-text-secondary);
-      font-size: 0.8rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-
-    .model-type-toggle button:not(:last-child) {
-      border-right: 1px solid var(--color-border);
-    }
-
-    .model-type-toggle button.active {
-      background: var(--color-primary, #3b82f6);
-      color: white;
-    }
-
-    .model-type-toggle button:hover:not(.active) {
-      background: var(--color-background-hover);
-    }
-
-    .model-name {
-      font-size: 0.85rem;
-      color: var(--color-text);
-      opacity: 0.7;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    
-    .stats-info {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--spacing-sm);
-      padding: var(--spacing-md);
-      margin-bottom: var(--spacing-md);
-      background: var(--color-info-bg, rgba(59, 130, 246, 0.1));
-      border: 1px solid var(--color-info-border, rgba(59, 130, 246, 0.3));
-      border-radius: var(--border-radius-md);
-      color: var(--color-info-text, #1e40af);
-      font-size: 0.85rem;
-    }
-
-    .stats-info .material-symbols-outlined {
-      font-size: 1.2rem;
-      flex-shrink: 0;
-    }
-
-    .stats-warning {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--spacing-sm);
-      padding: var(--spacing-md);
-      background: var(--color-warning-bg, rgba(245, 158, 11, 0.1));
-      border: 1px solid var(--color-warning-border, rgba(245, 158, 11, 0.3));
-      border-radius: var(--border-radius-md);
-      color: var(--color-warning-text, #92400e);
-      font-size: 0.85rem;
-    }
-    
-    .stats-warning .material-symbols-outlined {
-      font-size: 1.2rem;
-      flex-shrink: 0;
-    }
-    
-    .stats-loading {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: var(--spacing-sm);
-      padding: var(--spacing-xl);
-      color: var(--color-text-secondary);
-    }
-    
-    .modal-footer {
-      display: flex;
-      justify-content: flex-end;
-      gap: var(--spacing-sm);
-      padding: var(--spacing-md) var(--spacing-lg);
-      border-top: 1px solid var(--color-border);
-    }
-    
-    .button {
-      padding: var(--spacing-sm) var(--spacing-md);
-      border-radius: var(--border-radius-md);
-      font-size: 0.9rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s;
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-xs);
-    }
-    
-    .button:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-    
-    .button.secondary {
-      background: var(--color-background-muted);
-      border: 1px solid var(--color-border);
-      color: var(--color-text);
-    }
-    
-    .button.secondary:hover:not(:disabled) {
-      background: var(--color-background-hover);
-    }
-    
-    .button.primary {
-      background: var(--color-primary);
-      border: none;
-      color: white;
-    }
-    
-    .button.primary:hover:not(:disabled) {
-      background: var(--color-primary-hover);
-    }
-    
-    .button.danger {
-      background: var(--color-danger, #dc2626);
-    }
-    
-    .button.danger:hover:not(:disabled) {
-      background: var(--color-danger-hover, #b91c1c);
-    }
-    
-    .loading-spinner {
-      width: 16px;
-      height: 16px;
-      border: 2px solid currentColor;
-      border-top-color: transparent;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-    
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-  </style>
-
+  <title>Compact Chat History</title>
   <script type="module">
     import { store } from "/plugins/_chat_compaction/webui/compact-store.js";
   </script>
+</head>
+<body>
+  <template x-if="$store.compactStore">
+  <div x-data class="compact-shell">
+    <section class="compact-intro" aria-labelledby="compact-intro-title">
+      <div class="compact-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 8h7V3"/><path d="m3 3 8 8"/>
+          <path d="M20 16h-7v5"/><path d="m21 21-8-8"/>
+        </svg>
+      </div>
+      <div>
+        <h3 id="compact-intro-title">Make more room to think</h3>
+        <p>Replace the conversation span with one bounded summary while keeping leading system instructions in place.</p>
+      </div>
+    </section>
+
+    <div
+      class="compact-notice compact-notice-recovery"
+      x-show="$store.compactStore?.recoveryNotice"
+      x-text="$store.compactStore?.recoveryNotice"
+      role="status"
+    ></div>
+
+    <div
+      class="compact-notice compact-notice-error"
+      x-show="$store.compactStore?.unavailableReason"
+      role="alert"
+    >
+      <strong>Compaction is unavailable</strong>
+      <span x-text="$store.compactStore?.unavailableReason"></span>
+    </div>
+
+    <div
+      class="compact-loading"
+      x-show="!$store.compactStore?.stats && !$store.compactStore?.unavailableReason"
+      role="status"
+    >
+      <span class="compact-spinner" aria-hidden="true"></span>
+      <span>Reading this chat and checking for interrupted work…</span>
+    </div>
+
+    <template x-if="$store.compactStore?.stats">
+      <div class="compact-content">
+        <div class="compact-stats" aria-label="Conversation size">
+          <div class="compact-stat">
+            <span>Messages</span>
+            <strong x-text="$store.compactStore.stats.message_count.toLocaleString()"></strong>
+          </div>
+          <div class="compact-stat">
+            <span>Estimated tokens</span>
+            <strong x-text="$store.compactStore.stats.token_count.toLocaleString()"></strong>
+          </div>
+        </div>
+
+        <fieldset class="compact-model" :disabled="$store.compactStore.compacting || !!$store.compactStore.lastResult">
+          <legend>Summary model</legend>
+          <div class="compact-model-row">
+            <label class="compact-field">
+              <span>Preset</span>
+              <select x-model="$store.compactStore.selectedPresetName">
+                <option value="">Current chat preset</option>
+                <template x-for="preset in $store.compactStore.presets" :key="preset.name">
+                  <option :value="preset.name" x-text="preset.name"></option>
+                </template>
+              </select>
+            </label>
+            <div class="compact-field compact-model-kind">
+              <span>Role</span>
+              <div class="compact-segmented" role="group" aria-label="Summary model role">
+                <button
+                  type="button"
+                  :class="{ 'is-active': $store.compactStore.useChatModel }"
+                  :aria-pressed="$store.compactStore.useChatModel"
+                  @click="$store.compactStore.useChatModel = true"
+                >Main</button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': !$store.compactStore.useChatModel }"
+                  :aria-pressed="!$store.compactStore.useChatModel"
+                  @click="$store.compactStore.useChatModel = false"
+                >Utility</button>
+              </div>
+            </div>
+          </div>
+          <p class="compact-model-name">
+            Using <strong x-text="$store.compactStore.selectedModelDisplay"></strong>
+          </p>
+        </fieldset>
+
+        <div
+          class="compact-notice compact-notice-info"
+          x-show="!$store.compactStore.canCompact && !$store.compactStore.lastResult"
+          role="status"
+        >
+          <strong>Not enough history yet</strong>
+          <span x-show="($store.compactStore.stats.compactable_count ?? $store.compactStore.stats.message_count) < 2">
+            Keep at least two non-system conversation messages.
+          </span>
+          <span x-show="$store.compactStore.stats.token_count < $store.compactStore.minTokens">
+            Compaction becomes available at 1,000 estimated tokens.
+          </span>
+        </div>
+
+        <div
+          class="compact-transaction"
+          :class="{
+            'is-success': $store.compactStore.lastResult?.type === 'success',
+            'is-rollback': $store.compactStore.lastResult?.type === 'rollback',
+            'is-conflict': $store.compactStore.lastResult?.type === 'conflict'
+          }"
+          x-show="$store.compactStore.compacting || $store.compactStore.lastResult"
+          aria-live="polite"
+        >
+          <div class="compact-transaction-icon" aria-hidden="true">
+            <span class="compact-spinner" x-show="$store.compactStore.compacting"></span>
+            <span x-show="$store.compactStore.lastResult?.type === 'success'">✓</span>
+            <span x-show="$store.compactStore.lastResult?.type === 'rollback'">↶</span>
+            <span x-show="$store.compactStore.lastResult?.type === 'conflict'">↯</span>
+          </div>
+          <div>
+            <strong x-text="$store.compactStore.lastResult?.type === 'success' ? 'Compaction complete' : ($store.compactStore.lastResult?.type === 'conflict' ? 'Newer history preserved' : ($store.compactStore.lastResult?.type === 'rollback' ? 'Original history restored' : 'Compaction in progress'))"></strong>
+            <p x-text="$store.compactStore.statusText"></p>
+          </div>
+        </div>
+
+        <div class="compact-progress" x-show="$store.compactStore.compacting" aria-hidden="true">
+          <span :class="{ 'is-active': ['backup','summarizing','prepared','history-written','committed'].includes($store.compactStore.phase) }">Backup</span>
+          <span :class="{ 'is-active': ['summarizing','prepared','history-written','committed'].includes($store.compactStore.phase) }">Summarize</span>
+          <span :class="{ 'is-active': ['prepared','history-written','committed'].includes($store.compactStore.phase) }">Validate</span>
+          <span :class="{ 'is-active': ['history-written','committed'].includes($store.compactStore.phase) }">Commit</span>
+        </div>
+
+        <div class="compact-safety" x-show="!$store.compactStore.lastResult">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>
+          </svg>
+          <p><strong>Transactional by design.</strong> A checksummed UTF-8 backup is written before summarization. Cancellation or any failed phase restores the original history.</p>
+        </div>
+      </div>
+    </template>
+
+    <div class="modal-footer compact-footer" data-modal-footer>
+      <button
+        type="button"
+        class="btn btn-cancel"
+        x-show="$store.compactStore?.compacting"
+        x-effect="if ($store.compactStore?.compacting) $nextTick(() => $el.focus())"
+        @click="$store.compactStore.cancelCompaction()"
+      >
+        Cancel compaction
+      </button>
+      <button
+        type="button"
+        class="btn btn-cancel"
+        x-show="!$store.compactStore?.compacting"
+        @click="$store.compactStore.closeModal()"
+        x-text="$store.compactStore?.lastResult ? 'Done' : 'Cancel'"
+      ></button>
+      <button
+        type="button"
+        class="btn btn-ok compact-submit"
+        x-show="!$store.compactStore?.lastResult"
+        :disabled="!$store.compactStore?.canCompact"
+        @click="$store.compactStore.compact()"
+      >
+        Compact history
+      </button>
+    </div>
+    </div>
+  </template>
+
+  <style>
+    .modal-inner.compact-chat-modal {
+      width: min(92vw, 640px);
+      max-height: min(90vh, 780px);
+    }
+
+    .compact-shell {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      min-width: 0;
+      color: var(--color-text, #e7efed);
+    }
+
+    .compact-intro {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.9rem;
+    }
+
+    .compact-mark {
+      display: grid;
+      place-items: center;
+      width: 2.65rem;
+      height: 2.65rem;
+      flex: 0 0 auto;
+      border: 1px solid color-mix(in srgb, var(--color-accent, #6fffd4) 55%, var(--color-border, #30433f));
+      border-radius: var(--border-radius, 10px);
+      background: color-mix(in srgb, var(--color-accent, #6fffd4) 10%, var(--color-panel, #111a19));
+      color: var(--color-accent, #6fffd4);
+    }
+
+    .compact-mark svg { width: 1.25rem; height: 1.25rem; }
+    .compact-intro h3 { margin: 0 0 0.28rem; font-size: 1.02rem; }
+    .compact-intro p,
+    .compact-model-name,
+    .compact-transaction p,
+    .compact-safety p { margin: 0; color: var(--color-text-muted, #93a39f); line-height: 1.48; }
+
+    .compact-content { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    .compact-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+
+    .compact-stat {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.7rem;
+      padding: 0.8rem 0.9rem;
+      border: 1px solid var(--color-border, #2b3b38);
+      border-radius: var(--border-radius, 10px);
+      background: var(--color-input, #111917);
+    }
+
+    .compact-stat span { color: var(--color-text-muted, #93a39f); font-size: 0.78rem; }
+    .compact-stat strong { font-size: 1.08rem; font-variant-numeric: tabular-nums; }
+
+    .compact-model {
+      min-width: 0;
+      margin: 0;
+      padding: 0.9rem;
+      border: 1px solid var(--color-border, #2b3b38);
+      border-radius: var(--border-radius, 10px);
+    }
+
+    .compact-model:disabled { opacity: 0.7; }
+    .compact-model legend { padding: 0 0.35rem; color: var(--color-text-muted, #93a39f); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+    .compact-model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem; align-items: end; }
+    .compact-field { display: flex; flex-direction: column; gap: 0.38rem; min-width: 0; }
+    .compact-field > span { color: var(--color-text-muted, #93a39f); font-size: 0.74rem; }
+
+    .compact-field select,
+    .compact-segmented {
+      min-height: 2.35rem;
+      border: 1px solid var(--color-border, #2b3b38);
+      border-radius: var(--border-radius-sm, 7px);
+      background: var(--color-input, #111917);
+      color: var(--color-text, #e7efed);
+    }
+
+    .compact-field select { width: 100%; padding: 0.45rem 0.65rem; font: inherit; }
+    .compact-segmented { display: grid; grid-template-columns: repeat(2, 1fr); overflow: hidden; }
+    .compact-segmented button { min-width: 4.5rem; padding: 0.42rem 0.7rem; border: 0; background: transparent; color: var(--color-text-muted, #93a39f); font: inherit; cursor: pointer; }
+    .compact-segmented button + button { border-left: 1px solid var(--color-border, #2b3b38); }
+    .compact-segmented button.is-active { background: color-mix(in srgb, var(--color-accent, #6fffd4) 14%, var(--color-input, #111917)); color: var(--color-text, #e7efed); }
+    .compact-model-name { margin-top: 0.65rem; font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .compact-notice,
+    .compact-transaction,
+    .compact-safety {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.65rem;
+      padding: 0.8rem 0.9rem;
+      border: 1px solid var(--color-border, #2b3b38);
+      border-radius: var(--border-radius, 10px);
+      background: var(--color-input, #111917);
+      font-size: 0.82rem;
+    }
+
+    .compact-notice { flex-direction: column; gap: 0.2rem; }
+    .compact-notice-info { border-color: color-mix(in srgb, #e0aa58 42%, var(--color-border, #2b3b38)); }
+    .compact-notice-recovery { border-color: color-mix(in srgb, #65a9ff 42%, var(--color-border, #2b3b38)); }
+    .compact-notice-error,
+    .compact-transaction.is-rollback { border-color: color-mix(in srgb, #ff7b7b 45%, var(--color-border, #2b3b38)); }
+    .compact-transaction.is-conflict { border-color: color-mix(in srgb, #e0aa58 48%, var(--color-border, #2b3b38)); }
+    .compact-transaction.is-success { border-color: color-mix(in srgb, var(--color-accent, #6fffd4) 50%, var(--color-border, #2b3b38)); }
+    .compact-transaction-icon { display: grid; place-items: center; width: 1.35rem; min-height: 1.35rem; flex: 0 0 auto; color: var(--color-accent, #6fffd4); font-weight: 700; }
+    .compact-transaction strong { display: block; margin-bottom: 0.18rem; }
+    .compact-transaction p { font-size: 0.8rem; }
+
+    .compact-progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; }
+    .compact-progress span { position: relative; padding-top: 0.55rem; color: var(--color-text-muted, #93a39f); font-size: 0.68rem; text-align: center; }
+    .compact-progress span::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; border-radius: 99px; background: var(--color-border, #2b3b38); }
+    .compact-progress span.is-active::before { background: var(--color-accent, #6fffd4); }
+
+    .compact-safety svg { width: 1.15rem; height: 1.15rem; flex: 0 0 auto; color: var(--color-accent, #6fffd4); }
+    .compact-safety p { font-size: 0.78rem; }
+    .compact-safety strong { color: var(--color-text, #e7efed); }
+
+    .compact-loading { display: flex; align-items: center; justify-content: center; gap: 0.65rem; min-height: 7rem; color: var(--color-text-muted, #93a39f); }
+    .compact-spinner { display: inline-block; width: 1rem; height: 1rem; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: compact-spin 0.75s linear infinite; }
+    .compact-footer { display: flex; justify-content: flex-end; gap: 0.55rem; width: 100%; }
+    .compact-submit:not(:disabled) { background: var(--color-accent, #6fffd4); color: #07110e; }
+    .compact-footer button:focus-visible,
+    .compact-field select:focus-visible,
+    .compact-segmented button:focus-visible { outline: 2px solid var(--color-accent, #6fffd4); outline-offset: 2px; }
+
+    @keyframes compact-spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 560px) {
+      .modal-inner.compact-chat-modal { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
+      .compact-intro { gap: 0.7rem; }
+      .compact-mark { width: 2.35rem; height: 2.35rem; }
+      .compact-stats { grid-template-columns: 1fr; }
+      .compact-model-row { grid-template-columns: 1fr; }
+      .compact-model-kind { width: 100%; }
+      .compact-segmented button { min-width: 0; }
+      .compact-footer { display: grid; grid-template-columns: 1fr; }
+      .compact-footer .btn { width: 100%; justify-content: center; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .compact-spinner { animation-duration: 1.5s; }
+    }
+  </style>
 </body>
 </html>

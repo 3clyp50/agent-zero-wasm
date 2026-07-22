@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Zero · Browser Speech Recognition</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: dark; --bg: #0b0e12; --panel: #11161c; --card: #171d24; --text: #f5f7fa; --muted: #aeb8c4; --border: #33404c; --accent: #68e0b2; --warning: #f4b860; --danger: #ff7891; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body.light { color-scheme: light; --bg: #f4f6f8; --panel: #fff; --card: #f7f9fb; --text: #20262d; --muted: #586573; --border: #c7d0d9; --accent: #087a57; --warning: #8b5a00; --danger: #a81735; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; color: var(--text); background: radial-gradient(circle at 15% 10%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 32%), var(--bg); }
+    .shell { width: min(980px, 100%); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--panel); box-shadow: 0 28px 70px rgba(0,0,0,.28); }
+    .titlebar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 18px; border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 11px; font-weight: 720; }
+    .mark { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border)); border-radius: 10px; color: var(--accent); font-size: 13px; }
+    .mode { color: var(--muted); font: 12px ui-monospace, monospace; }
+    main { display: grid; gap: 16px; padding: 20px; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(22px, 4vw, 30px); }
+    header p { margin-top: 5px; color: var(--muted); }
+    .badge { padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; text-transform: capitalize; }
+    .badge[data-state="idle"] { color: var(--accent); }
+    .badge[data-state="starting"], .badge[data-state="listening"], .badge[data-state="stopping"] { color: #69aaff; }
+    .badge[data-state="denied"], .badge[data-state="error"], .badge[data-state="unavailable"] { color: var(--warning); }
+    .notice { display: flex; gap: 12px; padding: 14px; border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border)); border-radius: 11px; background: color-mix(in srgb, var(--warning) 9%, transparent); line-height: 1.45; }
+    .notice strong { display: block; margin-bottom: 3px; }
+    .notice p { color: var(--muted); font-size: 13px; }
+    .status { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; min-height: 45px; overflow-wrap: anywhere; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .card { display: grid; gap: 12px; padding: 15px; border: 1px solid var(--border); border-radius: 11px; background: var(--card); min-width: 0; }
+    .card h2 { font-size: 15px; }
+    dl { display: grid; gap: 9px; margin: 0; }
+    dl div { display: flex; justify-content: space-between; gap: 14px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    input, select, button { font: inherit; }
+    input[type="text"], select { width: 100%; padding: 9px 10px; color: var(--text); border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+    .checks { display: flex; flex-wrap: wrap; gap: 14px; }
+    .checks label { display: flex; align-items: center; gap: 7px; color: var(--text); }
+    .preview { display: none; padding: 14px; border-left: 3px solid #69aaff; background: color-mix(in srgb, #69aaff 8%, transparent); overflow-wrap: anywhere; }
+    .preview.visible { display: block; }
+    .preview p { margin-top: 6px; }
+    .preview small { display: block; margin-top: 8px; color: var(--muted); }
+    .delivery { min-height: 50px; padding: 12px; border: 1px dashed var(--border); border-radius: 9px; color: var(--muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+    .actions { display: flex; flex-wrap: wrap; gap: 9px; }
+    button { min-height: 40px; padding: 8px 14px; color: var(--text); border: 1px solid var(--border); border-radius: 9px; background: var(--card); cursor: pointer; }
+    button.primary { color: #052219; border-color: var(--accent); background: #69e5b5; font-weight: 750; }
+    button.danger { color: var(--danger); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid color-mix(in srgb, #69aaff 60%, transparent); outline-offset: 2px; }
+    footer { padding: 0 20px 18px; color: var(--muted); font-size: 12px; }
+    @media (max-width: 640px) {
+      body { place-items: start center; padding: 12px; }
+      .shell { border-radius: 12px; }
+      main { padding: 15px; }
+      header { flex-direction: column; }
+      .grid { grid-template-columns: 1fr; }
+      .actions button { flex: 1 1 calc(50% - 9px); }
+      .titlebar { align-items: flex-start; }
+      .mode { max-width: 45%; text-align: right; overflow-wrap: anywhere; }
+    }
+  </style>
+</head>
+<body>
+  <article class="shell" aria-labelledby="page-title">
+    <div class="titlebar"><div class="brand"><span class="mark">A0</span><span>Agent Zero</span></div><span class="mode" id="mode-label"></span></div>
+    <main>
+      <header><div><h1 id="page-title">Browser Speech Recognition</h1><p><code>_whisper_stt</code> · WebAssembly port</p></div><span class="badge" id="state-badge" data-state="unavailable">unavailable</span></header>
+      <section class="notice" role="note"><span aria-hidden="true">◉</span><div><strong>Browser/vendor controlled</strong><p>Availability, microphone processing, network use, and retention depend on the browser and speech vendor. Agent Zero requests no raw audio stream and persists no raw audio or interim transcript. Final delivered text follows normal composer or chat persistence.</p></div></section>
+      <p class="status" id="status" role="status" aria-live="polite">Checking browser Speech Recognition support.</p>
+      <div class="grid">
+        <section class="card"><h2>Capability</h2><dl><div><dt>API</dt><dd id="api-value">Checking…</dd></div><div><dt>Session</dt><dd id="session-value">Unavailable</dd></div><div><dt>Handling</dt><dd>No raw audio · interim ephemeral</dd></div></dl></section>
+        <section class="card"><h2>Session settings</h2><label>Language<input id="language" type="text" value="en-US" maxlength="64" autocomplete="off"></label><label>Final text<select id="message-mode"><option value="draft">Insert in composer</option><option value="send">Send immediately</option></select></label><div class="checks"><label><input id="continuous" type="checkbox">Continuous</label><label><input id="interim" type="checkbox" checked>Interim preview</label></div></section>
+      </div>
+      <section class="preview" id="preview" aria-live="polite"><h2>Live preview</h2><p id="preview-text"></p><small>Ephemeral: cleared on end or cancel.</small></section>
+      <section class="card"><h2>Composer delivery</h2><div class="delivery" id="delivery">No transcript delivered.</div></section>
+      <div class="actions"><button class="primary" id="start">Start listening</button><button id="stop" disabled>Stop &amp; deliver</button><button class="danger" id="cancel" disabled>Cancel</button></div>
+    </main>
+    <footer>Harness mode exercises the same plugin-local runtime; shared composer extension and capability registration are merge seams.</footer>
+  </article>
+  <script type="module">
+    import { createSpeechRuntime } from "./runtime.js";
+
+    const params = new URLSearchParams(location.search);
+    const mode = params.get("mode") || "real";
+    if (params.get("theme") === "light") document.body.classList.add("light");
+
+    const instances = [];
+    class MockRecognition {
+      constructor() { instances.push(this); }
+      start() { queueMicrotask(() => this.onstart?.()); }
+      stop() { queueMicrotask(() => this.onend?.()); }
+      abort() {}
+      emit(entries, resultIndex = 0) {
+        const results = entries.map(({ text, final = false }) => {
+          const result = [{ transcript: text }];
+          result.isFinal = final;
+          return result;
+        });
+        this.onresult?.({ resultIndex, results });
+      }
+      end() { this.onend?.(); }
+      fail(error) { this.onerror?.({ error }); }
+    }
+    class DeniedRecognition extends MockRecognition {
+      start() { const error = new Error("denied"); error.name = "NotAllowedError"; throw error; }
+    }
+
+    const Recognition = mode === "mock-supported"
+      ? MockRecognition
+      : mode === "mock-denied"
+        ? DeniedRecognition
+        : mode === "mock-unavailable"
+          ? null
+          : globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition || null;
+
+    const byId = (id) => document.getElementById(id);
+    const deliveries = [];
+    const renderDelivery = (kind, text) => {
+      deliveries.push({ kind, text });
+      byId("delivery").textContent = `${kind === "send" ? "Sent immediately" : "Inserted in composer"}: ${text}`;
+    };
+    const lifecycle = { runtimeInitialized: false, providerRegistered: false };
+    let runtime = null;
+
+    function initializeRuntime() {
+      if (lifecycle.runtimeInitialized) return runtime;
+      runtime = createSpeechRuntime({
+        Recognition,
+        storage: new Proxy({}, { get() { throw new Error("Transcript storage is forbidden"); } }),
+        insertDraft: (text) => renderDelivery("draft", text),
+        sendMessage: (text) => renderDelivery("send", text),
+        onChange: render,
+      });
+      lifecycle.runtimeInitialized = true;
+      lifecycle.providerRegistered = runtime.snapshot().supported;
+      render();
+      return runtime;
+    }
+
+    function disposeForPagehide() {
+      runtime?.dispose();
+      runtime = null;
+      lifecycle.runtimeInitialized = false;
+      lifecycle.providerRegistered = false;
+    }
+
+    function render(next = runtime.snapshot()) {
+      byId("mode-label").textContent = mode === "real"
+        ? "real browser gate"
+        : `deterministic ${mode.replace(/^mock-/, "")}`;
+      byId("state-badge").textContent = next.state;
+      byId("state-badge").dataset.state = next.state;
+      byId("status").textContent = next.reason;
+      byId("api-value").textContent = next.supported ? "SpeechRecognition available" : "Not exposed by this browser";
+      byId("session-value").textContent = next.state;
+      byId("preview-text").textContent = next.preview;
+      byId("preview").classList.toggle("visible", Boolean(next.preview));
+      byId("start").disabled = !next.supported || next.active || next.state === "stopping";
+      byId("stop").disabled = !next.active;
+      byId("cancel").disabled = !next.active;
+    }
+
+    const config = () => ({
+      language: byId("language").value,
+      continuous: byId("continuous").checked,
+      interim_results: byId("interim").checked,
+      message_mode: byId("message-mode").value,
+    });
+    byId("start").addEventListener("click", () => runtime?.start(config()));
+    byId("stop").addEventListener("click", () => runtime?.stop());
+    byId("cancel").addEventListener("click", () => runtime?.cancel());
+    addEventListener("pagehide", disposeForPagehide);
+    addEventListener("pageshow", (event) => { if (event.persisted && !lifecycle.runtimeInitialized) initializeRuntime(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") runtime?.cancel(); });
+
+    globalThis.speechHarness = Object.freeze({
+      get runtime() { return runtime; },
+      lifecycle,
+      instances,
+      deliveries,
+      emitInterim: (text) => instances.at(-1)?.emit([{ text, final: false }]),
+      emitFinal: (text, end = true) => {
+        instances.at(-1)?.emit([{ text, final: true }]);
+        if (end) instances.at(-1)?.end();
+      },
+      fail: (error) => instances.at(-1)?.fail(error),
+      snapshot: () => runtime?.snapshot() || null,
+      simulatePagehide: () => {
+        disposeForPagehide();
+        return { ...lifecycle };
+      },
+      simulatePageshow: () => {
+        initializeRuntime();
+        return { ...lifecycle };
+      },
+    });
+    initializeRuntime();
+  </script>
+</body>
+</html>

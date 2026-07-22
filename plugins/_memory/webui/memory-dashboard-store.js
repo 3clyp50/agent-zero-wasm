@@ -27,6 +27,8 @@ const memoryDashboardStore = {
   loading: false,
   loadingSubdirs: false,
   initializingMemory: false,
+  savingMemory: false,
+  importingMemory: false,
   error: null,
   message: null,
 
@@ -38,10 +40,15 @@ const memoryDashboardStore = {
   // Search and filters
   searchQuery: "",
   areaFilter: "",
-  threshold: parseFloat(
-    localStorage.getItem("memoryDashboard_threshold") || "0.6"
-  ),
-  limit: parseInt(localStorage.getItem("memoryDashboard_limit") || "1000"),
+  threshold: Math.min(1, Math.max(0,
+    parseFloat(localStorage.getItem("memoryDashboard_threshold") || "0.34") || 0.34
+  )),
+  limit: Math.min(100, Math.max(1,
+    parseInt(localStorage.getItem("memoryDashboard_limit") || "100") || 100
+  )),
+  newMemoryText: "",
+  newMemoryArea: "main",
+  newMemoryTags: "",
 
   // Stats
   totalCount: 0,
@@ -259,6 +266,77 @@ const memoryDashboardStore = {
     await this.searchMemories();
   },
 
+  async saveMemory() {
+    const text = this.newMemoryText.trim();
+    if (!text) {
+      justToast("Enter a note before saving it.", "warning");
+      return;
+    }
+    const tags = this.newMemoryTags
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    this.savingMemory = true;
+    try {
+      const response = await API.callJsonApi(MEMORY_DASHBOARD_API, {
+        action: "save",
+        memory_subdir: "default",
+        text,
+        area: this.newMemoryArea,
+        tags,
+      });
+      if (!response.success) {
+        throw new Error(response.error || "Failed to save browser-local memory");
+      }
+      this.newMemoryText = "";
+      this.newMemoryTags = "";
+      justToast("Browser-local memory saved explicitly.", "success");
+      await this.searchMemories();
+    } catch (error) {
+      justToast(error.message || "Failed to save browser-local memory", "error");
+    } finally {
+      this.savingMemory = false;
+    }
+  },
+
+  async importMemoryFile(event) {
+    const input = event?.target;
+    const file = input?.files?.[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      justToast("Memory imports are limited to 256 KB.", "warning");
+      input.value = "";
+      return;
+    }
+    this.importingMemory = true;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const memories = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.memories)
+          ? parsed.memories
+          : [parsed];
+      if (memories.length < 1 || memories.length > 50) {
+        throw new Error("Import must contain between 1 and 50 notes");
+      }
+      const response = await API.callJsonApi(MEMORY_DASHBOARD_API, {
+        action: "import",
+        memory_subdir: "default",
+        memories,
+      });
+      if (!response.success) {
+        throw new Error(response.error || "Failed to import browser-local memories");
+      }
+      justToast(`Imported ${response.imported_count} browser-local note(s).`, "success");
+      await this.searchMemories();
+    } catch (error) {
+      justToast(error.message || "Invalid memory import", "error");
+    } finally {
+      this.importingMemory = false;
+      input.value = "";
+    }
+  },
+
   async onMemorySubdirChange() {
     // Clear current results when subdirectory changes
     await this.clearSearch(); // Polling continues with new subdirectory
@@ -366,7 +444,7 @@ const memoryDashboardStore = {
     let formatted = `=== Memory ID: ${memory.id} ===
 Area: ${memory.area}
 Timestamp: ${this.formatTimestamp(memory.timestamp)}
-Source: ${memory.knowledge_source ? "Knowledge" : "Conversation"}
+Source: Explicit browser-local save
 ${memory.source_file ? `File: ${memory.source_file}` : ""}
 ${
   memory.tags && memory.tags.length > 0 ? `Tags: ${memory.tags.join(", ")}` : ""
@@ -455,11 +533,17 @@ ${memory.content_full}
     this.editMode = false;
     this.editMemoryBackup = null;
     // Use global modal system
-    openModal("/plugins/_memory/webui/memory-detail-modal.html");
+    openModal(
+      "/plugins/_memory/webui/memory-detail-modal.html",
+      () => this.closeMemoryDetails(),
+    );
   },
 
   closeMemoryDetails() {
     this.detailMemory = null;
+    this.editMode = false;
+    this.editMemoryBackup = null;
+    return true;
   },
 
   // Utilities
@@ -659,7 +743,7 @@ ${memory.content_full}
     this.areasCount = {};
     this.message = null;
     this.currentPage = 1;
-    this.editMemoryBackup;
+    this.editMemoryBackup = null;
   },
 
   enableEditMode() {
@@ -684,6 +768,7 @@ ${memory.content_full}
 
       if(response.success){
         justToast("Memory updated successfully", "success");
+        this.detailMemory = response.memory || this.detailMemory;
         await this.searchMemories(true); // silent refresh
       }else{
         justToast(`Failed to update memory: ${response.error}`, "error");

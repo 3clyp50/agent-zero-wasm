@@ -7,8 +7,31 @@ const NOTIFICATION_TYPES = new Set([
   "success",
   "warning",
 ]);
+const outputEncoder = new TextEncoder();
 
-const EXTENSIONS = Object.freeze({
+export const BROWSER_EXTENSION_MANIFEST = Object.freeze({
+  apply_snapshot_before: Object.freeze([
+    "plugins/_model_config/extensions/webui/apply_snapshot_before/refresh-switcher.js",
+  ]),
+  "chat-input-box-start": Object.freeze([
+    "plugins/_commands/extensions/webui/chat-input-box-start/commands-menu.html",
+  ]),
+  "chat-input-box-end": Object.freeze([
+    "plugins/_whisper_stt/extensions/webui/chat-input-box-end/microphone-button.html",
+  ]),
+  "chat-input-bottom-actions-start": Object.freeze([
+    "plugins/_chat_compaction/extensions/webui/chat-input-bottom-actions-start/compact-button.html",
+  ]),
+  "chat-input-progress-start": Object.freeze([
+    "plugins/_model_config/extensions/webui/chat-input-progress-start/model-switcher.html",
+    "plugins/_goal/extensions/webui/chat-input-progress-start/goal-strip.html",
+  ]),
+  initFw_end: Object.freeze([
+    "plugins/_skills/extensions/webui/initFw_end/skills-menu-injector.js",
+  ]),
+  "page-head": Object.freeze([
+    "plugins/_whisper_stt/extensions/webui/page-head/runtime.html",
+  ]),
   "right-canvas-panels": Object.freeze([
     "extensions/webui/right-canvas-panels/files-panel.html",
   ]),
@@ -18,8 +41,18 @@ const EXTENSIONS = Object.freeze({
   "set_messages_after_loop": Object.freeze([
     "wasm/extensions/resolve-files.js",
   ]),
+  send_message_before: Object.freeze([
+    "plugins/_commands/extensions/webui/send_message_before/_10_resolve_slash_command.js",
+  ]),
+  "sidebar-quick-actions-dropdown-start": Object.freeze([
+    "plugins/_memory/extensions/webui/sidebar-quick-actions-dropdown-start/memory-entry.html",
+  ]),
   "sidebar-quick-actions-main-start": Object.freeze([
     "wasm/components/runtime-action.html",
+    "plugins/_memory/extensions/webui/_sidebar-quick-actions-main-start/memory-entry.html",
+  ]),
+  "voice-settings-main": Object.freeze([
+    "plugins/_whisper_stt/extensions/webui/voice-settings-main/browser-speech-card.html",
   ]),
 });
 
@@ -67,11 +100,53 @@ function plainText(value, maxLength = 200_000) {
   return text(value, maxLength).replace(/<[^>]*>/g, "");
 }
 
+function attachmentPath(value) {
+  if (typeof value !== "string") return "";
+  const path = value;
+  const segments = path.split("/");
+  return path
+    && !path.startsWith("/")
+    && !path.startsWith("\\")
+    && !/^[A-Za-z]:[\\/]/.test(path)
+    && !path.includes("\\")
+    && !/[\u0000-\u001f\u007f]/.test(path)
+    && outputEncoder.encode(path).byteLength <= 1024
+    && segments.length <= 32
+    && segments.every((segment) => (
+      segment
+      && segment !== "."
+      && segment !== ".."
+      && outputEncoder.encode(segment).byteLength <= 240
+    ))
+    ? path
+    : "";
+}
+
+function sanitizeMessageQueue(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 64).map((entry) => {
+    const source = record(entry);
+    const fullText = text(source.text, 32_000);
+    const attachments = (Array.isArray(source.attachments) ? source.attachments : [])
+      .filter((item) => typeof item === "string")
+      .slice(0, 32)
+      .map(attachmentPath)
+      .filter(Boolean);
+    return {
+      id: identifier(source.id),
+      seq: integer(source.seq, 0, 1_000_000_000),
+      text: fullText.length > 100 ? fullText.slice(0, 100) + "..." : fullText,
+      attachments,
+      attachment_count: attachments.length,
+    };
+  }).filter((item) => item.id);
+}
+
 function sanitizeContext(value) {
   const source = record(value);
   const id = identifier(source.id);
   if (!id) return null;
-  return {
+  const context = {
     id,
     name: text(source.name, 100) || "New Chat",
     created_at: text(source.created_at, 64),
@@ -86,6 +161,10 @@ function sanitizeContext(value) {
     agent_profile: "",
     agent_profile_label: "",
   };
+  if (Array.isArray(source.message_queue)) {
+    context.message_queue = sanitizeMessageQueue(source.message_queue);
+  }
+  return context;
 }
 
 function sanitizeKvps(value, type) {
@@ -194,7 +273,7 @@ export function trustedApiResponse(endpoint, request = {}) {
   }
   if (endpoint !== "load_webui_extensions") return null;
   const body = parseRequestBody(request.body);
-  let paths = [...(EXTENSIONS[text(body.extension_point, 128)] || [])];
+  let paths = [...(BROWSER_EXTENSION_MANIFEST[text(body.extension_point, 128)] || [])];
   if (Array.isArray(body.filters) && body.filters.length) {
     const suffixes = body.filters
       .filter((item) => typeof item === "string" && item.startsWith("*."))
@@ -242,6 +321,7 @@ function sanitizeHeaders(value) {
 }
 
 export function sanitizeApiResult(endpoint, value) {
+  assertWorkerMessageBudget(value);
   const source = record(value);
   const status = integer(source.status, 200, 599);
   const bodyType = ["base64", "binary", "json", "text"].includes(source.bodyType)
@@ -253,7 +333,7 @@ export function sanitizeApiResult(endpoint, value) {
   } else if (bodyType === "base64") {
     body = typeof body === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(body) ? body : "";
   } else if (bodyType === "text") {
-    body = text(body, 110 * 1024 * 1024);
+    body = text(body, 12 * 1024 * 1024);
   }
   return {
     status: status >= 100 ? status : 200,
@@ -262,3 +342,4 @@ export function sanitizeApiResult(endpoint, value) {
     bodyType,
   };
 }
+import { assertWorkerMessageBudget } from "./message-budget.js";

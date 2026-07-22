@@ -13,19 +13,52 @@
             <div x-create="$store.memoryDashboardStore.onOpen()" x-destroy="$store.memoryDashboardStore.cleanup()"
                 class="memory-dashboard">
 
+                <section class="memory-save-panel" aria-label="Save browser-local memory">
+                    <div class="memory-save-heading">
+                        <div>
+                            <strong>Save an explicit note</strong>
+                            <span>Bounded, browser-local storage · nothing is saved automatically</span>
+                        </div>
+                        <span class="memory-storage-badge">Browser-local · default</span>
+                    </div>
+                    <textarea aria-label="Memory text" x-model="$store.memoryDashboardStore.newMemoryText"
+                        placeholder="Write a note Agent Zero may recall by lexical overlap…" maxlength="12000"></textarea>
+                    <div class="memory-save-controls">
+                        <label>
+                            <span>Area</span>
+                            <select aria-label="Memory area" x-model="$store.memoryDashboardStore.newMemoryArea">
+                                <option value="main">Main</option>
+                                <option value="fragments">Fragments</option>
+                                <option value="solutions">Solutions</option>
+                                <option value="skills">Skills</option>
+                            </select>
+                        </label>
+                        <label class="memory-tags-input">
+                            <span>Tags</span>
+                            <input aria-label="Memory tags" x-model="$store.memoryDashboardStore.newMemoryTags"
+                                placeholder="Optional, comma separated" />
+                        </label>
+                        <input x-ref="memoryImport" type="file" accept="application/json,.json" hidden
+                            @change="$store.memoryDashboardStore.importMemoryFile($event)" />
+                        <button class="btn btn-cancel memory-import-button" @click="$refs.memoryImport.click()"
+                            :disabled="$store.memoryDashboardStore.importingMemory">
+                            <span class="material-symbols-outlined">upload_file</span>
+                            <span x-text="$store.memoryDashboardStore.importingMemory ? 'Importing…' : 'Import JSON'"></span>
+                        </button>
+                        <button class="btn btn-ok memory-save-button"
+                            @click="$store.memoryDashboardStore.saveMemory()"
+                            :disabled="$store.memoryDashboardStore.savingMemory || !$store.memoryDashboardStore.newMemoryText.trim()">
+                            <span class="material-symbols-outlined">bookmark_add</span>
+                            <span x-text="$store.memoryDashboardStore.savingMemory ? 'Saving…' : 'Save memory'"></span>
+                        </button>
+                    </div>
+                </section>
+
                 <!-- Search and Filters Section -->
                 <div class="filters-header memory-filters-header">
                     <div class="filter-group-inline filter-memory-dir">
-                        <label for="memory-subdir-select">Memory Directory</label>
-                        <select id="memory-subdir-select" x-model="$store.memoryDashboardStore.selectedMemorySubdir"
-                            @change="$store.memoryDashboardStore.onMemorySubdirChange()"
-                            :disabled="$store.memoryDashboardStore.loadingSubdirs">
-                            <template x-for="subdir in $store.memoryDashboardStore.memorySubdirs" :key="subdir">
-                                <option :value="subdir" x-text="subdir"
-                                    :selected="subdir === $store.memoryDashboardStore.selectedMemorySubdir">
-                                </option>
-                            </template>
-                        </select>
+                        <label>Storage</label>
+                        <span class="memory-storage-value">This browser · default</span>
                     </div>
 
                     <div class="filter-group-inline filter-area">
@@ -42,11 +75,11 @@
                     <div class="filter-group-inline filter-limit">
                         <label for="limit-input">Limit:</label>
                         <input type="number" id="limit-input" x-model.number="$store.memoryDashboardStore.limit"
-                            min="10" max="1000" step="10" />
+                            min="1" max="100" step="1" />
                     </div>
 
                     <div class="filter-threshold">
-                        <label for="threshold-input">Threshold: <strong
+                        <label for="threshold-input">Lexical overlap: <strong
                                 x-text="$store.memoryDashboardStore.threshold.toFixed(2)"></strong></label>
                         <input type="range" id="threshold-input" x-model.number="$store.memoryDashboardStore.threshold"
                             min="0" max="1" step="0.01" />
@@ -59,7 +92,7 @@
                     <button class="btn btn-ok btn-search" @click="$store.memoryDashboardStore.searchMemories()"
                         :disabled="$store.memoryDashboardStore.loading || $store.memoryDashboardStore.loadingSubdirs">
                         <span x-show="!$store.memoryDashboardStore.initializingMemory">Search</span>
-                        <span x-show="$store.memoryDashboardStore.initializingMemory">Init...</span>
+                        <span x-show="$store.memoryDashboardStore.initializingMemory">Loading…</span>
                     </button>
 
                     <button class="btn btn-cancel btn-clear" @click="$store.memoryDashboardStore.clearSearch()">
@@ -71,7 +104,7 @@
                 <div x-show="$store.memoryDashboardStore.loading" class="loading-state">
                     <div class="loading-spinner"></div>
                     <span x-show="!$store.memoryDashboardStore.initializingMemory">Searching memories...</span>
-                    <span x-show="$store.memoryDashboardStore.initializingMemory">Initializing memory database...</span>
+                    <span x-show="$store.memoryDashboardStore.initializingMemory">Opening browser-local storage…</span>
                 </div>
 
                 <!-- Error state -->
@@ -88,19 +121,19 @@
                         <div class="status-info">
                             <span class="status-item">
                                 <span class="material-symbols-outlined">database</span>
-                                Total: <strong x-text="$store.memoryDashboardStore.totalDbCount"></strong>
+                                Stored: <strong x-text="$store.memoryDashboardStore.totalDbCount"></strong>
                             </span>
                             <span class="status-separator">•</span>
                             <span class="status-item">
-                                Filtered: <strong x-text="$store.memoryDashboardStore.totalCount"></strong>
+                                Matching: <strong x-text="$store.memoryDashboardStore.totalCount"></strong>
                             </span>
                             <span class="status-separator">•</span>
                             <span class="status-item">
-                                Knowledge: <strong x-text="$store.memoryDashboardStore.knowledgeCount"></strong>
+                                Storage: <strong>Browser-local</strong>
                             </span>
                             <span class="status-separator">•</span>
                             <span class="status-item">
-                                Conversation: <strong x-text="$store.memoryDashboardStore.conversationCount"></strong>
+                                Explicit: <strong x-text="$store.memoryDashboardStore.conversationCount"></strong>
                             </span>
                         </div>
 
@@ -198,12 +231,7 @@
                                                         x-text="(memory.area || 'UNKNOWN').toUpperCase()"></span>
                                                 </div>
                                                 <div class="metadata-row">
-                                                    <template x-if="memory.knowledge_source">
-                                                        <span class="source-type knowledge">Knowledge</span>
-                                                    </template>
-                                                    <template x-if="!memory.knowledge_source">
-                                                        <span class="source-type conversation">Conversation</span>
-                                                    </template>
+                                                    <span class="source-type conversation">Explicit save</span>
                                                 </div>
                                                 <div class="metadata-row metadata-timestamp">
                                                     <span
@@ -292,19 +320,19 @@
                         <div class="status-info">
                             <span class="status-item">
                                 <span class="material-symbols-outlined">database</span>
-                                Total: <strong x-text="$store.memoryDashboardStore.totalDbCount"></strong>
+                                Stored: <strong x-text="$store.memoryDashboardStore.totalDbCount"></strong>
                             </span>
                             <span class="status-separator">•</span>
                             <span class="status-item">
-                                Filtered: <strong x-text="$store.memoryDashboardStore.totalCount"></strong>
+                                Matching: <strong x-text="$store.memoryDashboardStore.totalCount"></strong>
                             </span>
                             <span class="status-separator">•</span>
                             <span class="status-item">
-                                Knowledge: <strong x-text="$store.memoryDashboardStore.knowledgeCount"></strong>
+                                Storage: <strong>Browser-local</strong>
                             </span>
                             <span class="status-separator">•</span>
                             <span class="status-item">
-                                Conversation: <strong x-text="$store.memoryDashboardStore.conversationCount"></strong>
+                                Explicit: <strong x-text="$store.memoryDashboardStore.conversationCount"></strong>
                             </span>
                         </div>
 
@@ -336,7 +364,7 @@
                     <!-- No memories message -->
                     <div x-show="$store.memoryDashboardStore.memories.length === 0 && !$store.memoryDashboardStore.message"
                         class="data-empty-state">
-                        No memories found matching the current filters.
+                        No explicitly saved notes match the current filters.
                     </div>
 
                     <!-- Initialization message -->
@@ -366,6 +394,79 @@
         }
         .modal-inner.modal-with-footer .modal-footer {
             flex-shrink: 0;
+        }
+
+        .memory-save-panel {
+            display: grid;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+            padding: 1rem;
+            border: 1px solid color-mix(in srgb, var(--color-primary) 38%, var(--color-border));
+            border-radius: 12px;
+            background: color-mix(in srgb, var(--color-panel) 86%, var(--color-primary) 14%);
+        }
+        .memory-save-heading,
+        .memory-save-controls {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 0.75rem;
+        }
+        .memory-save-heading > div {
+            display: grid;
+            gap: 0.2rem;
+        }
+        .memory-save-heading span,
+        .memory-save-controls label > span {
+            color: var(--color-text);
+            font-size: 0.78rem;
+            opacity: 0.72;
+        }
+        .memory-storage-badge,
+        .memory-storage-value {
+            display: inline-flex;
+            align-items: center;
+            min-height: 2.35rem;
+            padding: 0 0.75rem;
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            background: var(--color-panel);
+            color: var(--color-text);
+            font-size: 0.82rem;
+            white-space: nowrap;
+        }
+        .memory-save-panel textarea {
+            box-sizing: border-box;
+            width: 100%;
+            min-height: 5.5rem;
+            resize: vertical;
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            background: var(--color-input);
+            color: var(--color-text);
+            padding: 0.75rem;
+            font: inherit;
+        }
+        .memory-save-controls label {
+            display: grid;
+            gap: 0.35rem;
+        }
+        .memory-save-controls select,
+        .memory-save-controls input {
+            min-height: 2.35rem;
+        }
+        .memory-tags-input {
+            flex: 1;
+        }
+        .memory-save-button,
+        .memory-import-button {
+            min-height: 2.35rem;
+            white-space: nowrap;
+        }
+        .memory-save-button:disabled,
+        .memory-import-button:disabled {
+            cursor: not-allowed;
+            opacity: 0.45;
         }
 
         /* Memory-specific: Grid-based filter header layout */
@@ -579,6 +680,19 @@
             .memory-dashboard {
                 padding: 0.5rem;
             }
+            .memory-save-heading,
+            .memory-save-controls {
+                align-items: stretch;
+                flex-direction: column;
+            }
+            .memory-storage-badge,
+            .memory-storage-value,
+            .memory-save-controls label,
+            .memory-save-button,
+            .memory-import-button {
+                width: 100%;
+                box-sizing: border-box;
+            }
 
             /* Switch to flex layout on mobile */
             .memory-filters-header {
@@ -671,10 +785,12 @@
                 font-size: 1rem;
             }
             .memory-filters-header .filter-group-inline.filter-limit {
-                flex: 33%;
+                flex: 1 1 100%;
             }
             .filter-limit input {
-                flex: 1;
+                flex: 1 1 auto !important;
+                min-width: 0;
+                width: auto;
             }
 
             .data-status-bar {

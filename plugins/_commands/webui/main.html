@@ -13,29 +13,20 @@
                     <div class="commands-toolbar-copy">
                         <div class="commands-title">Slash Commands</div>
                         <div class="commands-subtitle">
-                            YAML-configured commands for the inline chat composer.
+                            Browser-local text templates for the chat composer.
                         </div>
                     </div>
 
                     <div class="commands-toolbar-controls">
-                        <label class="commands-select">
-                            <span>Project</span>
-                            <select x-model="$store.commandsManager.projectName" @change="$store.commandsManager.onScopeChanged()">
-                                <option value="">Global</option>
-                                <template x-for="project in $store.commandsManager.projects" :key="project.key">
-                                    <option :value="project.key" x-text="project.label"></option>
-                                </template>
-                            </select>
-                        </label>
+                        <div class="commands-scope-summary">
+                            <span class="commands-scope-label">Global</span>
+                            <span class="commands-scope-copy">Project scope is unavailable in WebAssembly.</span>
+                        </div>
 
                         <div class="commands-toolbar-actions">
                             <button type="button" class="button secondary" @click="$store.commandsManager.refresh()">
                                 <span class="material-symbols-outlined">refresh</span>
                                 <span>Refresh</span>
-                            </button>
-                            <button type="button" class="button secondary" @click="$store.commandsManager.browseScopeFolder()">
-                                <span class="material-symbols-outlined">folder_open</span>
-                                <span>Browse Scope Folder</span>
                             </button>
                             <button type="button" class="button primary" @click="$store.commandsManager.openCreateCommand()">
                                 <span class="material-symbols-outlined">add</span>
@@ -53,7 +44,7 @@
                 <div class="commands-list" x-show="!$store.commandsManager.loading">
                     <div class="commands-section-heading">
                         <div class="commands-section-title" x-text="`${$store.commandsManager.selectedScopeLabel} commands`"></div>
-                        <div class="commands-section-copy">Editable commands saved in the selected scope.</div>
+                        <div class="commands-section-copy">Editable text templates saved only in this browser.</div>
                     </div>
 
                     <template x-if="$store.commandsManager.hasCommands">
@@ -91,7 +82,7 @@
                         <div class="commands-empty-state">
                             <div class="commands-empty-title">No commands in this scope yet.</div>
                             <div class="commands-empty-copy">
-                                Create YAML-configured slash commands here and they will appear from <code>/</code> in chat.
+                                Create a browser-local text template and it will appear from <code>/</code> in chat.
                             </div>
                             <button type="button" class="button primary" @click="$store.commandsManager.openCreateCommand()">
                                 <span class="material-symbols-outlined">add</span>
@@ -105,7 +96,7 @@
                             <div class="commands-section-heading">
                                 <div class="commands-section-title">Built-in commands</div>
                                 <div class="commands-section-copy">
-                                    Editing creates an override in <span x-text="$store.commandsManager.selectedScopeLabel"></span>; core files stay unchanged.
+                                    These fixed browser actions execute declaratively. Editing creates a Global text-template override.
                                 </div>
                             </div>
 
@@ -178,6 +169,29 @@
             flex-wrap: wrap;
             gap: 0.75rem;
             align-items: end;
+        }
+
+        .commands-scope-summary {
+            display: flex;
+            flex-direction: column;
+            gap: 0.3rem;
+            min-width: 15rem;
+            flex: 1 1 15rem;
+        }
+
+        .commands-scope-label {
+            align-self: flex-start;
+            padding: 0.22rem 0.62rem;
+            border: 1px solid color-mix(in srgb, var(--color-highlight) 30%, var(--color-border));
+            border-radius: 999px;
+            color: var(--color-highlight);
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        .commands-scope-copy {
+            color: var(--color-text-secondary);
+            font-size: 0.82rem;
         }
 
         .commands-select {

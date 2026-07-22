@@ -7,6 +7,7 @@ import {
 } from "/components/notifications/notification-store.js";
 import { sleep } from "/js/sleep.js";
 import { store as chatsStore } from "/components/sidebar/chats/chats-store.js";
+import { buildAttachmentManifest } from "/components/chat/attachments/folder-attachments.js";
 
 const model = {
   // items: [],
@@ -60,7 +61,7 @@ const model = {
     const pendingItem = {
       id: tempId,
       text: text.substring(0, 200) || "(attachment only)",
-      attachments: attachments.map((a) => a.name || a.file?.name || "file"),
+      attachments: attachments.map((a) => a.relativePath || a.name || a.file?.name || "file"),
       pending: true,
     };
 
@@ -90,6 +91,10 @@ const model = {
         let filenames = [];
         if (attachments.length > 0) {
           const formData = new FormData();
+          formData.append(
+            "attachment_manifest",
+            JSON.stringify(buildAttachmentManifest(attachments)),
+          );
           for (const att of attachments) {
             formData.append("file", att.file || att);
           }

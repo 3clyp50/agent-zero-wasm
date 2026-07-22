@@ -1,0 +1,68 @@
+<html>
+<head>
+  <title>Browser Setup</title>
+</head>
+<body>
+  <div class="wasm-onboarding" x-data>
+    <div class="wasm-onboarding-mark" aria-hidden="true">A0</div>
+    <div>
+      <h2>Configure Agent Zero in this browser</h2>
+      <p>
+        Start with the offline WebAssembly demo or select a browser-accessible
+        provider. Configuration stays in this tab and browser storage; there is
+        no Docker host or native backend.
+      </p>
+    </div>
+
+    <div class="wasm-onboarding-actions" aria-label="Browser setup actions">
+      <button type="button" class="button primary"
+              @click="openModal('/plugins/_model_config/webui/main.html')">
+        <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+        Model Presets
+      </button>
+      <button type="button" class="button"
+              @click="openModal('/plugins/_model_config/webui/api-keys.html')">
+        <span class="material-symbols-outlined" aria-hidden="true">key</span>
+        API Keys
+      </button>
+      <button type="button" class="button"
+              @click="openModal('/wasm/components/runtime-settings.html')">
+        <span class="material-symbols-outlined" aria-hidden="true">memory</span>
+        Runtime endpoint
+      </button>
+    </div>
+
+    <div class="wasm-onboarding-boundary" role="note">
+      <span class="material-symbols-outlined" aria-hidden="true">shield_lock</span>
+      <div>
+        <strong>Account OAuth is unavailable here.</strong>
+        <span>A protected callback, token store, and proxy are required; this browser port does not simulate a login.</span>
+      </div>
+    </div>
+  </div>
+
+  <style>
+    .wasm-onboarding { display: grid; gap: 1.25rem; padding: 0.5rem; }
+    .wasm-onboarding-mark {
+      display: grid; place-items: center; width: 3rem; height: 3rem;
+      border: 1px solid var(--color-border); border-radius: 0.9rem;
+      color: var(--color-primary); font-weight: 700;
+    }
+    .wasm-onboarding h2 { margin: 0 0 0.45rem; }
+    .wasm-onboarding p { margin: 0; color: var(--color-text-muted); line-height: 1.55; }
+    .wasm-onboarding-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
+    .wasm-onboarding-actions .button { display: inline-flex; align-items: center; gap: 0.45rem; }
+    .wasm-onboarding-boundary {
+      display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.9rem;
+      border: 1px solid var(--color-border); border-radius: 0.75rem;
+      background: color-mix(in srgb, var(--color-panel) 88%, transparent);
+    }
+    .wasm-onboarding-boundary div { display: grid; gap: 0.25rem; }
+    .wasm-onboarding-boundary span:last-child { color: var(--color-text-muted); }
+    @media (max-width: 600px) {
+      .wasm-onboarding-actions { display: grid; }
+      .wasm-onboarding-actions .button { justify-content: center; width: 100%; }
+    }
+  </style>
+</body>
+</html>

@@ -15,46 +15,46 @@
                               :style="`background-color: ${$store.memoryDashboardStore.getAreaColor($store.memoryDashboardStore.detailMemory?.area)}`"
                               x-text="$store.memoryDashboardStore.detailMemory?.area?.toUpperCase() || 'UNKNOWN'"></span>
                         <span class="timestamp-text" x-text="$store.memoryDashboardStore.formatTimestamp($store.memoryDashboardStore.detailMemory?.timestamp, true)"></span>
-                        <span class="source-text" x-text="$store.memoryDashboardStore.detailMemory?.knowledge_source ? 'Knowledge' : 'Conversation'"></span>
+                        <span class="source-text">Explicit browser-local save</span>
                     </div>
                     <div class="header-actions">
                         <!-- View Mode Buttons -->
-                        <template x-if="!$store.memoryDashboardStore.editMode">
+                        <div x-show="!$store.memoryDashboardStore.editMode">
                             <div style="display: flex; gap: 0.5rem;">
                                 
-                                <button class="btn btn-action-header copy-all" @click="$store.memoryDashboardStore.copyToClipboard($store.memoryDashboardStore.formatMemoryForCopy($store.memoryDashboardStore.detailMemory))"
+                                <button class="btn btn-action-header copy-all" data-bs-animation="false" @click="$store.memoryDashboardStore.copyToClipboard($store.memoryDashboardStore.formatMemoryForCopy($store.memoryDashboardStore.detailMemory))"
                                         title="Copy Complete Memory with Metadata">
                                     <span class="material-symbols-outlined">copy_all</span> All
                                 </button>
-                                <button class="btn btn-action-header copy-content" @click="$store.memoryDashboardStore.copyToClipboard($store.memoryDashboardStore.detailMemory?.content_full)"
+                                <button class="btn btn-action-header copy-content" data-bs-animation="false" @click="$store.memoryDashboardStore.copyToClipboard($store.memoryDashboardStore.detailMemory?.content_full)"
                                         title="Copy Content Only">
                                     <span class="material-symbols-outlined">content_copy</span> Content
                                 </button>
                                 <div style="width:2em"></div>
-                                <button class="btn btn-action-header edit" @click="$store.memoryDashboardStore.enableEditMode()"
+                                <button class="btn btn-action-header edit" data-bs-animation="false" @click="$store.memoryDashboardStore.enableEditMode()"
                                         title="Edit Memory">
                                     <span class="material-symbols-outlined">edit_document</span>
                                 </button>
-                                <button class="btn btn-action-header delete danger" @click="$confirmClick($event, () => $store.memoryDashboardStore.deleteMemory($store.memoryDashboardStore.detailMemory))"
+                                <button class="btn btn-action-header delete danger" data-bs-animation="false" @click="$confirmClick($event, () => $store.memoryDashboardStore.deleteMemory($store.memoryDashboardStore.detailMemory))"
                                         title="Delete Memory">
                                     <span class="material-symbols-outlined">delete</span>
                                 </button>
                             </div>
-                        </template>
+                        </div>
                         <!-- Edit Mode Buttons -->
-                        <template x-if="$store.memoryDashboardStore.editMode">
+                        <div x-show="$store.memoryDashboardStore.editMode">
                             <div style="display: flex; gap: 0.5rem;">
-                                <button class="btn btn-action-header cancel" @click="$store.memoryDashboardStore.cancelEditMode()"
+                                <button class="btn btn-action-header cancel" data-bs-animation="false" @click="$store.memoryDashboardStore.cancelEditMode()"
                                         title="Cancel Edit">
                                     <span class="material-symbols-outlined">close</span>
                                 </button>
-                                <button class="btn btn-action-header confirm" @click="$store.memoryDashboardStore.confirmEditMode()"
+                                <button class="btn btn-action-header confirm" data-bs-animation="false" @click="$store.memoryDashboardStore.confirmEditMode()"
                                         title="Confirm Changes">
                                     <span class="material-symbols-outlined">check</span>
                                 </button>
 
                             </div>
-                        </template>
+                        </div>
                     </div>
                 </div>
 
@@ -101,7 +101,7 @@
                             </div>
                             <div class="metadata-item">
                                 <span class="metadata-label">Source:</span>
-                                <span class="metadata-value" x-text="$store.memoryDashboardStore.detailMemory?.knowledge_source ? 'Knowledge' : 'Conversation'"></span>
+                                <span class="metadata-value">Explicit browser-local save</span>
                             </div>
                         </div>
 

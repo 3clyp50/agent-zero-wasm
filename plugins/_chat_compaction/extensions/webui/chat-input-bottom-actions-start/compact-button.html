@@ -1,0 +1,40 @@
+<html>
+<head>
+  <script type="module">
+    import { store } from "/plugins/_chat_compaction/webui/compact-store.js";
+  </script>
+</head>
+<body>
+  <div
+    x-data="{
+      get disabled() {
+        return !$store.chats?.selected || $store.compactStore?.compacting || $store.chatInput?.running;
+      },
+      get hint() {
+        if (!$store.chats?.selected) return 'Select a chat to compact';
+        if ($store.compactStore?.compacting) return 'Chat compaction is in progress';
+        if ($store.chatInput?.running) return 'Wait for Agent Zero to finish';
+        return 'Compact chat history into one summary';
+      }
+    }"
+  >
+    <template x-if="$store.compactStore">
+      <button
+        type="button"
+        class="text-button"
+        x-show="globalThis.runtimeInfo?.capabilities?.chat_compaction !== false"
+        :disabled="disabled"
+        :title="hint"
+        :aria-label="hint"
+        @click="$store.compactStore.fetchStats()"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 8h7V3"/><path d="m3 3 8 8"/>
+          <path d="M20 16h-7v5"/><path d="m21 21-8-8"/>
+        </svg>
+        <p>Compact</p>
+      </button>
+    </template>
+  </div>
+</body>
+</html>

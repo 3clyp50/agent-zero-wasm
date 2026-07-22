@@ -1,10 +1,25 @@
 import { normalizeRuntimeConfig } from "./runtime-config.js";
+import { BrowserSkillsRuntime } from "../plugins/_skills/wasm/runtime.js";
+import {
+  BrowserMemoryRuntime,
+  MEMORY_TOOL_SCHEMAS,
+} from "../plugins/_memory/wasm/runtime.js";
+import { postBoundedWorkerMessage } from "./message-budget.js";
+import { GOAL_TOOL_SPEC } from "../plugins/_goal/wasm/runtime.js";
 
 const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v314.0.2/full/";
 const WORKSPACE = "/workspace";
+const CHAT_TRANSFER_FORMAT = "agent-zero-wasm-chat";
+const CHAT_TRANSFER_VERSION = 1;
+const MAX_CHAT_TRANSFER_BYTES = 4 * 1024 * 1024;
 const safeAddEventListener = self.addEventListener.bind(self);
+const textEncoder = new TextEncoder();
 
 let pyodide;
+let memoryRuntime;
+let skillsRuntime;
+const activeProjects = new Map();
+const activeGoalSnapshots = new Map();
 let pushSequence = 0;
 let stateCursor = {
   context: null,
@@ -16,9 +31,12 @@ const runtimeEpoch = crypto.randomUUID();
 let operationQueue = Promise.resolve();
 let providerRequestId = 0;
 const providerPending = new Map();
+const goalToolPending = new Map();
+let goalToolRequestId = 0;
 let providerMaxTurns = 8;
 let activeProviderBudget = null;
 let sendToControl = null;
+let rawSendToControl = null;
 let sendToProvider = null;
 let controlPortReadyResolve;
 const controlPortReady = new Promise((resolve) => {
@@ -36,6 +54,11 @@ const PUSH_API_ENDPOINTS = new Set([
   "notification_create",
   "notifications_clear",
   "notifications_mark_read",
+]);
+const PERSISTED_MUTATION_ENDPOINTS = new Set([
+  "chat_create",
+  "chat_remove",
+  "chat_reset",
 ]);
 
 function postStatus(message, fatal = false, state = fatal ? "error" : "loading") {
@@ -63,9 +86,21 @@ function enqueue(operation) {
 }
 
 function connectControlPort(port) {
-  if (sendToControl || !port) return;
-  sendToControl = port.postMessage.bind(port);
-  port.addEventListener("message", ({ data }) => handleMessage(data));
+  if (rawSendToControl || !port) return;
+  rawSendToControl = port.postMessage.bind(port);
+  sendToControl = (message, transfer = []) => (
+    postBoundedWorkerMessage(rawSendToControl, message, transfer)
+  );
+  port.addEventListener("message", ({ data }) => {
+    if (data?.type === "goal_tool_response") {
+      const request = goalToolPending.get(data.goal_tool_request_id);
+      if (!request) return;
+      goalToolPending.delete(data.goal_tool_request_id);
+      request.resolve(String(data.result?.message || "Goal tool failed."));
+      return;
+    }
+    handleMessage(data);
+  });
   port.start();
   controlPortReadyResolve();
 }
@@ -98,9 +133,62 @@ async function requestProvider(payload) {
     sendToProvider({
       type: "provider_request",
       provider_request_id: providerRequestIdValue,
+      context: budget.context,
+      turn_id: budget.turn_id,
       payload: String(payload || "{}"),
     });
   });
+}
+
+async function requestGoalTool(argumentsValue) {
+  const budget = activeProviderBudget;
+  if (!budget) throw new Error("Goal tools are limited to the active agent turn");
+  const requestIdValue = ++goalToolRequestId;
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      if (!goalToolPending.delete(requestIdValue)) return;
+      reject(new Error("Goal tool request timed out"));
+    }, 30_000);
+    goalToolPending.set(requestIdValue, {
+      resolve: (value) => { clearTimeout(timeout); resolve(value); },
+      reject: (error) => { clearTimeout(timeout); reject(error); },
+    });
+    sendToControl({
+      type: "goal_tool_request",
+      goal_tool_request_id: requestIdValue,
+      context: budget.context,
+      turn_id: budget.turn_id,
+      arguments: JSON.stringify(argumentsValue),
+    });
+  });
+}
+
+function exactKeys(value, keys) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const actual = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  return actual.length === expected.length
+    && actual.every((key, index) => key === expected[index]);
+}
+
+function parseChatTransfer(value) {
+  if (typeof value !== "string" || textEncoder.encode(value).byteLength > MAX_CHAT_TRANSFER_BYTES) {
+    throw new Error("Chat export exceeds 4 MB");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (_error) {
+    throw new Error("Chat export is not valid JSON");
+  }
+  if (
+    !exactKeys(parsed, ["format", "version", "chat", "skills"])
+    || parsed.format !== CHAT_TRANSFER_FORMAT
+    || parsed.version !== CHAT_TRANSFER_VERSION
+    || !parsed.chat
+  ) throw new Error("Chat export format is invalid");
+  parsed.skills = skillsRuntime.validateContext(parsed.skills);
+  return parsed;
 }
 
 function endpointName(path) {
@@ -129,6 +217,117 @@ function jsonSafe(value) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, jsonSafe(item)]));
   }
   return value;
+}
+
+function jsonObjectBody(value) {
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch (_error) {
+      return {};
+    }
+  }
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function boundedProjectText(value, maximum) {
+  if (typeof value !== "string" || value.length > maximum || textEncoder.encode(value).byteLength > maximum * 2) {
+    throw new Error("Project context is invalid");
+  }
+  return value;
+}
+
+function projectContext(body) {
+  if (!Array.isArray(body)) return null;
+  const fields = body.filter((item) => item?.kind === "text" && item?.name === "project_context");
+  if (fields.length !== 1 || typeof fields[0].value !== "string" || textEncoder.encode(fields[0].value).byteLength > 64 * 1024) {
+    throw new Error("Project context is invalid");
+  }
+  let value;
+  try { value = JSON.parse(fields[0].value); } catch (_error) {
+    throw new Error("Project context is invalid");
+  }
+  if (value === null) return null;
+  if (!exactKeys(value, [
+    "id", "name", "title", "description", "instructions", "color",
+    "include_agents_md", "selected_preset",
+  ])) throw new Error("Project context is invalid");
+  if (
+    typeof value.id !== "string" || !/^project-[0-9a-f]{32}$/.test(value.id)
+    || typeof value.include_agents_md !== "boolean" || value.include_agents_md
+  ) throw new Error("Project context is invalid");
+  return {
+    id: value.id,
+    name: boundedProjectText(value.name, 64),
+    title: boundedProjectText(value.title, 120),
+    description: boundedProjectText(value.description, 4_000),
+    instructions: boundedProjectText(value.instructions, 24_000),
+    color: boundedProjectText(value.color, 9),
+    include_agents_md: false,
+    selected_preset: boundedProjectText(value.selected_preset, 100),
+  };
+}
+
+function messageContext(body) {
+  if (!Array.isArray(body)) return "";
+  const field = body.find((item) => item?.kind === "text" && item?.name === "context");
+  return typeof field?.value === "string" ? field.value.trim() : "";
+}
+
+function projectPromptMessages(contextId) {
+  const project = activeProjects.get(String(contextId || ""));
+  if (!project) return [];
+  const overview = [
+    `Active project: ${project.title} (${project.name}).`,
+    project.description && `Project description: ${project.description}`,
+    `Project model preset: ${project.selected_preset}.`,
+  ].filter(Boolean).join("\n");
+  return [
+    { role: "system", content: overview },
+    ...(project.instructions ? [{ role: "system", content: `Project instructions:\n${project.instructions}` }] : []),
+  ];
+}
+
+function goalContext(body) {
+  if (!Array.isArray(body)) return null;
+  const fields = body.filter((item) => item?.kind === "text" && item?.name === "goal_context");
+  if (fields.length !== 1 || typeof fields[0].value !== "string" || textEncoder.encode(fields[0].value).byteLength > 32 * 1024) {
+    throw new Error("Goal context is invalid");
+  }
+  let value;
+  try { value = JSON.parse(fields[0].value); } catch (_error) {
+    throw new Error("Goal context is invalid");
+  }
+  if (value === null) return null;
+  if (!exactKeys(value, [
+    "context_id", "objective", "status", "created_by", "token_budget",
+    "created_at", "active_since", "elapsed_seconds", "updated_at", "note",
+  ])) throw new Error("Goal context is invalid");
+  if (
+    typeof value.context_id !== "string"
+    || typeof value.objective !== "string" || value.objective.length > 4096
+    || !["active", "paused", "complete", "blocked"].includes(value.status)
+    || !["user", "model"].includes(value.created_by)
+    || typeof value.note !== "string" || value.note.length > 4096
+  ) throw new Error("Goal context is invalid");
+  return structuredClone(value);
+}
+
+function goalPromptMessages(contextId) {
+  const goal = activeGoalSnapshots.get(String(contextId || ""));
+  if (!goal || goal.status !== "active") return [];
+  return [{
+    role: "system",
+    content: [
+      "## current goal",
+      `status: ${goal.status}`,
+      `objective: ${goal.objective}`,
+      `created by: ${goal.created_by}`,
+      `updated: ${goal.updated_at}`,
+      "",
+      "Keep working autonomously while this goal is active. Mark it complete once achieved, or blocked only when no safe in-scope action can continue.",
+    ].join("\n"),
+  }];
 }
 
 async function runJson(expression, globals = {}) {
@@ -182,8 +381,20 @@ async function pushSnapshot(request = stateCursor) {
 async function initialize() {
   await Promise.all([controlPortReady, providerPortReady]);
   postStatus("Loading Python WebAssembly…");
+  skillsRuntime = new BrowserSkillsRuntime();
+  memoryRuntime = new BrowserMemoryRuntime();
+  await Promise.all([skillsRuntime.initialize(), memoryRuntime.initialize()]);
+
+  // Chrome 137+ can exhaust its renderer data limit when Pyodide's JSPI path
+  // runs inside a dedicated Worker (pyodide/pyodide#6106). Keep the pinned
+  // runtime on its Asyncify path until that browser regression is resolved.
+  delete WebAssembly.Suspending;
+  delete WebAssembly.promising;
   const { loadPyodide } = await import(`${PYODIDE_BASE}pyodide.mjs`);
-  pyodide = await loadPyodide({ indexURL: PYODIDE_BASE });
+  pyodide = await loadPyodide({
+    indexURL: PYODIDE_BASE,
+    enableRunUntilComplete: false,
+  });
 
   try {
     pyodide.FS.mkdir(WORKSPACE);
@@ -199,18 +410,55 @@ async function initialize() {
   pyodide.runPython(await response.text());
   pyodide.globals.set("_a0_workspace", WORKSPACE);
   pyodide.globals.set("_a0_request_provider", requestProvider);
+  pyodide.globals.set(
+    "_a0_external_prompt",
+    (contextId, query) => JSON.stringify([
+      ...projectPromptMessages(String(contextId || "")),
+      ...goalPromptMessages(String(contextId || "")),
+      ...skillsRuntime.promptMessages(String(contextId || "")),
+      ...memoryRuntime.promptMessages(String(query || "")),
+    ]),
+  );
+  pyodide.globals.set(
+    "_a0_external_tool",
+    async (name, argsJson) => {
+      const toolName = String(name || "");
+      const args = JSON.parse(String(argsJson || "{}"));
+      return toolName === "goal"
+        ? requestGoalTool(args)
+        : memoryRuntime.handleTool(toolName, args);
+    },
+  );
+  pyodide.globals.set("_a0_external_tools_json", JSON.stringify([
+    ...MEMORY_TOOL_SCHEMAS,
+    { type: "function", function: GOAL_TOOL_SPEC },
+  ]));
   try {
     pyodide.runPython(`
 import json as _a0_json
 async def _a0_worker_provider(payload, _request=_a0_request_provider, _json=_a0_json):
     return _json.loads(await _request(_json.dumps(payload)))
-runtime = WasmRuntime({'workspace': _a0_workspace}, provider=_a0_worker_provider)
+def _a0_worker_external_prompt(context_id, query, _request=_a0_external_prompt):
+    return str(_request(str(context_id), str(query)))
+async def _a0_worker_external_tool(name, arguments, _request=_a0_external_tool, _json=_a0_json):
+    return str(await _request(str(name), _json.dumps(arguments)))
+runtime = WasmRuntime({
+    'workspace': _a0_workspace,
+    'external_prompt_hook': _a0_worker_external_prompt,
+    'external_tools': _a0_json.loads(_a0_external_tools_json),
+    'external_tool_handler': _a0_worker_external_tool,
+}, provider=_a0_worker_provider)
 del _a0_json
 `);
   } finally {
+    pyodide.globals.delete("_a0_external_tools_json");
+    pyodide.globals.delete("_a0_external_tool");
+    pyodide.globals.delete("_a0_external_prompt");
     pyodide.globals.delete("_a0_request_provider");
     pyodide.globals.delete("_a0_workspace");
   }
+  const contextIds = await runJson("json.dumps(list(runtime.contexts))");
+  await skillsRuntime.retainContexts(contextIds);
   sendToControl({ type: "ready", runtime_epoch: runtimeEpoch });
 }
 
@@ -232,10 +480,44 @@ async function configure(config) {
 }
 
 async function beginMessage(body) {
+  await syncWorkspace(true);
+  const context = messageContext(body);
+  const project = projectContext(body);
+  const goal = goalContext(body);
+  if (context) {
+    if (project) activeProjects.set(context, project);
+    else activeProjects.delete(context);
+    if (goal) activeGoalSnapshots.set(context, goal);
+    else activeGoalSnapshots.delete(context);
+  }
   const started = await runJson(
-    "json.dumps(runtime.begin_message_from_api(json.loads(_a0_body_json)))",
+    "runtime.reload_state(); json.dumps(runtime.begin_message_from_api(json.loads(_a0_body_json)))",
     { _a0_body_json: JSON.stringify(jsonSafe(body)) },
   );
+  if (project) activeProjects.set(started.context, project);
+  else activeProjects.delete(started.context);
+  if (goal) activeGoalSnapshots.set(started.context, goal);
+  else activeGoalSnapshots.delete(started.context);
+  return announceStarted(started);
+}
+
+async function beginNudge(context) {
+  await syncWorkspace(true);
+  const started = await runJson(
+    "runtime.reload_state(); json.dumps(runtime.begin_nudge(_a0_context_id))",
+    { _a0_context_id: String(context || "") },
+  );
+  return announceStarted(started);
+}
+
+async function announceStarted(started) {
+  await skillsRuntime.ensureContext(started.context);
+  started.turn_id = crypto.randomUUID();
+  sendToControl({
+    type: "turn_begin",
+    context: started.context,
+    turn_id: started.turn_id,
+  });
   postStatus("Agent working…");
   postProgress("Agent working…", true, started.context);
   const cursor = stateCursor.context === started.context
@@ -247,29 +529,131 @@ async function beginMessage(body) {
 }
 
 async function completeMessage(started) {
-  const budget = { remaining: providerMaxTurns };
+  const budget = {
+    remaining: providerMaxTurns,
+    context: started.context,
+    turn_id: started.turn_id,
+  };
   if (activeProviderBudget) {
     throw new Error("A provider-backed agent turn is already active");
   }
   activeProviderBudget = budget;
   let completed;
   try {
-    completed = await runJson(
-      "json.dumps(await runtime.complete_message_api(json.loads(_a0_started_json)))",
-      { _a0_started_json: JSON.stringify(started) },
-    );
+    try {
+      completed = await runJson(
+        "json.dumps(await runtime.complete_message_api(json.loads(_a0_started_json)))",
+        { _a0_started_json: JSON.stringify(started) },
+      );
+    } finally {
+      if (activeProviderBudget === budget) activeProviderBudget = null;
+    }
+    await syncWorkspace(false);
+    await pushSnapshot({ ...stateCursor, context: started.context });
+    if (completed.result?.cancelled) {
+      postProgress("Continuing after nudge…", true, started.context);
+      postStatus("Nudge continuation queued…", false, "loading");
+    } else {
+      postProgress("Waiting for input", false, started.context);
+      postStatus(
+        completed.result?.error ? "Runtime error" : "WASM ready",
+        false,
+        completed.result?.error ? "error" : "ready",
+      );
+    }
+    return completed;
   } finally {
-    if (activeProviderBudget === budget) activeProviderBudget = null;
+    sendToControl({
+      type: "turn_end",
+      context: started.context,
+      turn_id: started.turn_id,
+    });
   }
-  await syncWorkspace(false);
-  await pushSnapshot({ ...stateCursor, context: started.context });
-  postProgress("Waiting for input", false, started.context);
-  postStatus(
-    completed.result?.error ? "Runtime error" : "WASM ready",
-    false,
-    completed.result?.error ? "error" : "ready",
+}
+
+async function exportChat(context) {
+  const contextId = String(context || "");
+  const chat = await runJson(
+    "json.dumps(runtime.export_chat(_a0_context_id))",
+    { _a0_context_id: contextId },
   );
-  return completed;
+  const content = JSON.stringify({
+    format: CHAT_TRANSFER_FORMAT,
+    version: CHAT_TRANSFER_VERSION,
+    chat,
+    skills: skillsRuntime.exportContext(contextId),
+  });
+  if (textEncoder.encode(content).byteLength > MAX_CHAT_TRANSFER_BYTES) {
+    throw new Error("Chat export exceeds 4 MB");
+  }
+  return { ctxid: contextId, content };
+}
+
+async function loadChats(chats) {
+  if (!Array.isArray(chats) || !chats.length || chats.length > 32) {
+    throw new Error("chats must contain 1 to 32 exports");
+  }
+  const parsed = chats.map(parseChatTransfer);
+  const normalizedChats = [];
+  for (const item of parsed) {
+    normalizedChats.push(await runJson(
+      "json.dumps(runtime.validate_chat_import(json.loads(_a0_chat_json)))",
+      { _a0_chat_json: JSON.stringify(item.chat) },
+    ));
+  }
+  const contextIds = [];
+  try {
+    for (let index = 0; index < parsed.length; index += 1) {
+      const contextId = await runJson(
+        "json.dumps(runtime.import_chat(json.loads(_a0_chat_json)))",
+        { _a0_chat_json: JSON.stringify(normalizedChats[index]) },
+      );
+      contextIds.push(contextId);
+      await skillsRuntime.importContext(contextId, parsed[index].skills);
+    }
+    await syncWorkspace(false);
+    await pushSnapshot({ ...stateCursor, context: contextIds[0] || null });
+    return { ctxids: contextIds };
+  } catch (error) {
+    let rollbackError = null;
+    for (const contextId of [...contextIds].reverse()) {
+      try {
+        await runJson(
+          "runtime.remove_chat(_a0_context_id); json.dumps(True)",
+          { _a0_context_id: contextId },
+        );
+        await skillsRuntime.removeContext(contextId);
+      } catch (cleanupError) {
+        rollbackError ||= cleanupError;
+      }
+    }
+    try {
+      await syncWorkspace(false);
+      await pushSnapshot(stateCursor);
+    } catch (cleanupError) {
+      rollbackError ||= cleanupError;
+    }
+    if (rollbackError) {
+      throw new AggregateError([error, rollbackError], "Chat import rollback failed");
+    }
+    throw error;
+  }
+}
+
+function queueCompletion(started) {
+  enqueue(async () => {
+    try {
+      await completeMessage(started);
+    } catch (error) {
+      postProgress("Runtime error", false, started.context);
+      postStatus(error instanceof Error ? error.message : String(error), false, "error");
+      try {
+        await pushSnapshot({ ...stateCursor, context: started.context });
+      } catch (_pushError) {
+        // The original failure remains the useful error.
+      }
+    }
+  });
 }
 
 async function apiRequest(data) {
@@ -285,19 +669,7 @@ async function apiRequest(data) {
 
     // Queue completion before acknowledging. Later configure/reset/remove calls are
     // therefore ordered behind this turn, while the HTTP-shaped response stays prompt.
-    enqueue(async () => {
-      try {
-        await completeMessage(started);
-      } catch (error) {
-        postProgress("Runtime error", false, started.context);
-        postStatus(error instanceof Error ? error.message : String(error), false, "error");
-        try {
-          await pushSnapshot({ ...stateCursor, context: started.context });
-        } catch (_pushError) {
-          // The original failure remains the useful error.
-        }
-      }
-    });
+    queueCompletion(started);
 
     return {
       status: 200,
@@ -309,6 +681,51 @@ async function apiRequest(data) {
 
   return enqueue(async () => {
     await ready;
+    if (endpoint === "plugins/_memory/memory_dashboard") {
+      const pluginBody = jsonObjectBody(safeBody);
+      return {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+        body: await memoryRuntime.handleDashboard(pluginBody),
+        bodyType: "json",
+      };
+    }
+    const pluginBody = jsonObjectBody(safeBody);
+    if (PERSISTED_MUTATION_ENDPOINTS.has(endpoint)) {
+      await syncWorkspace(true);
+      await runJson("json.dumps(runtime.reload_state())");
+    }
+    if (endpoint === "plugins/_skills/skills_catalog") {
+      const contextStatus = await runJson(
+        "json.dumps(runtime.context_status(_a0_context_id))",
+        { _a0_context_id: String(pluginBody.context_id || "") },
+      );
+      return {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+        body: await skillsRuntime.handleApi(pluginBody, {
+          contextAvailable: contextStatus.exists,
+          contextRunning: contextStatus.running,
+        }),
+        bodyType: "json",
+      };
+    }
+    if (endpoint === "plugins" && pluginBody.plugin_name === "_skills") {
+      return {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+        body: skillsRuntime.handlePluginAction(pluginBody),
+        bodyType: "json",
+      };
+    }
+    if (endpoint === "plugins" && pluginBody.plugin_name === "_memory") {
+      return {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+        body: memoryRuntime.handlePluginAction(pluginBody),
+        bodyType: "json",
+      };
+    }
     const result = await runJson(
       "json.dumps(await runtime.handle_api(_a0_path, _a0_method, " +
         "json.loads(_a0_headers_json), json.loads(_a0_body_json)))",
@@ -319,6 +736,17 @@ async function apiRequest(data) {
         _a0_body_json: JSON.stringify(safeBody),
       },
     );
+    if (result.status < 400 && endpoint === "chat_create" && result.body?.ctxid) {
+      await skillsRuntime.ensureContext(String(result.body.ctxid));
+    } else if (result.status < 400 && endpoint === "chat_reset") {
+      await skillsRuntime.resetContext(String(pluginBody.context || ""));
+      activeProjects.delete(String(pluginBody.context || ""));
+      activeGoalSnapshots.delete(String(pluginBody.context || ""));
+    } else if (result.status < 400 && endpoint === "chat_remove") {
+      await skillsRuntime.removeContext(String(pluginBody.context || ""));
+      activeProjects.delete(String(pluginBody.context || ""));
+      activeGoalSnapshots.delete(String(pluginBody.context || ""));
+    }
     if (PUSH_API_ENDPOINTS.has(endpoint) && result.status < 400) {
       await syncWorkspace(false);
       await pushSnapshot(
@@ -388,10 +816,72 @@ async function handleMessage(data) {
             "json.dumps({'context': ctxid})",
           { _a0_context: context },
         );
+        if (resetResult.context) await skillsRuntime.resetContext(resetResult.context);
         await syncWorkspace(false);
         await pushSnapshot({ ...stateCursor, context: resetResult.context });
         return resetResult;
       });
+    } else if (type === "chat_export") {
+      result = await enqueue(async () => {
+        await ready;
+        return exportChat(data.context);
+      });
+    } else if (type === "chat_load") {
+      result = await enqueue(async () => {
+        await ready;
+        await syncWorkspace(true);
+        await runJson("json.dumps(runtime.reload_state())");
+        return loadChats(data.chats);
+      });
+    } else if (type === "history_read") {
+      result = await enqueue(async () => {
+        await ready;
+        await syncWorkspace(true);
+        return runJson(
+          "runtime.reload_state(); json.dumps({'context': _a0_context_id, 'history': runtime.read_history(_a0_context_id)})",
+          { _a0_context_id: String(data.context || "") },
+        );
+      });
+    } else if (type === "history_write") {
+      result = await enqueue(async () => {
+        await ready;
+        await syncWorkspace(true);
+        const written = await runJson(
+          "runtime.reload_state(); json.dumps({'context': _a0_context_id, 'history': runtime.replace_history(_a0_context_id, json.loads(_a0_history_json))})",
+          {
+            _a0_context_id: String(data.context || ""),
+            _a0_history_json: JSON.stringify(data.history),
+          },
+        );
+        await syncWorkspace(false);
+        await pushSnapshot({ ...stateCursor, context: written.context, log_from: 0 });
+        return written;
+      });
+    } else if (type === "goal_sync") {
+      result = await enqueue(async () => {
+        await ready;
+        const context = String(data.context || "");
+        const goal = goalContext([{
+          name: "goal_context",
+          kind: "text",
+          value: JSON.stringify(data.goal ?? null),
+        }]);
+        if (goal && goal.context_id !== context) throw new Error("Goal context does not match its chat");
+        if (goal) activeGoalSnapshots.set(context, goal);
+        else activeGoalSnapshots.delete(context);
+        return { context, synced: true };
+      });
+    } else if (type === "nudge_continue") {
+      const started = await enqueue(async () => {
+        await ready;
+        return beginNudge(data.context);
+      });
+      queueCompletion(started);
+      result = {
+        message: "Process reset, agent nudged.",
+        ctxid: started.context,
+        turn_id: started.turn_id,
+      };
     } else {
       throw new Error(`Unknown worker action: ${type}`);
     }

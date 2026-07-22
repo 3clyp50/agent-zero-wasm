@@ -65,38 +65,42 @@
 
     <div x-show="!loading">
       <template x-for="provider in $store.modelConfig.allProviders" :key="provider.value">
-        <div class="field">
+        <form class="field api-key-provider-form" @submit.prevent="saveAndClose()">
           <div class="field-label">
             <div class="field-title" x-text="provider.label"></div>
           </div>
           <div class="field-control" style="position:relative;" x-data="{ showKey: false }">
             <input :type="showKey ? 'text' : 'password'"
+                   :name="'api-key-' + provider.value"
                    :value="$store.modelConfig.apiKeyValues[provider.value]"
                    :placeholder="provider.has_key ? '••••••••••••' : ''"
+                   :aria-label="provider.label + ' API key'"
                    autocomplete="off"
                    @input="$store.modelConfig.setApiKeyValue(provider.value, $el.value)"
                    style="padding-right:32px;" />
-            <span class="material-symbols-outlined eye-toggle"
+            <button type="button" class="eye-toggle"
+                  :aria-label="(showKey ? 'Hide ' : 'Show ') + provider.label + ' API key'"
+                  :aria-pressed="showKey"
                   @click="
                     showKey = !showKey;
                     if (showKey && !$store.modelConfig.apiKeyValues[provider.value] && provider.has_key) {
                       reveal(provider.value);
                     }
                   "
-                  x-text="showKey ? 'visibility' : 'visibility_off'"></span>
+                  ><span class="material-symbols-outlined" x-text="showKey ? 'visibility' : 'visibility_off'"></span></button>
           </div>
-        </div>
+        </form>
       </template>
     </div>
   </div>
 
   <div class="modal-footer" data-modal-footer>
-    <button class="btn btn-ok"
+    <button type="button" class="btn btn-ok"
             @click="saveAndClose()"
             :disabled="loading || saving || !hasChanges">
       Save
     </button>
-    <button class="btn btn-cancel"
+    <button type="button" class="btn btn-cancel"
             @click="window.closeModal?.()"
             :disabled="saving">
       Close
@@ -121,6 +125,11 @@
     top: 50%;
     transform: translateY(-50%);
     font-size: 18px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    line-height: 1;
     cursor: pointer;
     user-select: none;
     opacity: 0.6;

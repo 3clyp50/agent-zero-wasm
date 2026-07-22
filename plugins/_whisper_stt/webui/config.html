@@ -1,99 +1,35 @@
 <html>
-<head>
-  <title>Whisper STT</title>
-</head>
-
+<head><title>Browser Speech Recognition</title></head>
 <body>
   <div x-data>
     <template x-if="config">
-      <div class="plugin-config-page">
-        <div class="section-title">Whisper STT</div>
-        <div class="section-description">
-          Configure the built-in Whisper speech-to-text provider. Browser microphone
-          device selection stays local to the Web UI and is managed from the plugin status panel.
-        </div>
+      <div class="plugin-config-page" x-init="
+        if (config.language == null) config.language = 'en-US';
+        if (config.continuous == null) config.continuous = false;
+        if (config.interim_results == null) config.interim_results = true;
+        if (!['draft', 'send'].includes(config.message_mode)) config.message_mode = 'draft';
+      ">
+        <div class="section-title">Browser Speech Recognition</div>
+        <div class="section-description">The WASM port uses feature-detected <code>SpeechRecognition</code>/<code>webkitSpeechRecognition</code>, not a local Whisper model. Browser/vendor availability, privacy, network use, and retention policies apply.</div>
 
         <div class="field">
-          <div class="field-label">
-            <div class="field-title">Model Size</div>
-            <div class="field-description">
-              Whisper model variant loaded by the backend runtime.
-            </div>
-          </div>
-          <div class="field-control">
-            <select x-model="config.model_size">
-              <option value="tiny">Tiny</option>
-              <option value="base">Base</option>
-              <option value="small">Small</option>
-              <option value="medium">Medium</option>
-              <option value="large">Large</option>
-              <option value="turbo">Turbo</option>
-            </select>
-          </div>
+          <div class="field-label"><div class="field-title">Language</div><div class="field-description">A BCP-47 language tag such as <code>en-US</code> or <code>it-IT</code>. Use <code>auto</code> for the browser default.</div></div>
+          <div class="field-control"><label class="visually-hidden" for="browser-speech-language">Speech recognition language</label><input id="browser-speech-language" type="text" maxlength="64" x-model="config.language" placeholder="en-US" autocomplete="off" aria-label="Speech recognition language" /></div>
         </div>
-
         <div class="field">
-          <div class="field-label">
-            <div class="field-title">Language</div>
-            <div class="field-description">
-              Language hint forwarded to Whisper. Use <code>auto</code> to let Whisper detect it.
-            </div>
-          </div>
-          <div class="field-control">
-            <input type="text" x-model="config.language" placeholder="en" />
-          </div>
+          <div class="field-label"><div class="field-title">Continuous session</div><div class="field-description">Keep listening for multiple results until stopped. Browser support varies.</div></div>
+          <div class="field-control"><input type="checkbox" x-model="config.continuous" aria-label="Continuous session" /></div>
         </div>
-
         <div class="field">
-          <div class="field-label">
-            <div class="field-title">Voice Message Handling</div>
-            <div class="field-description">
-              Choose whether final transcriptions are sent immediately or left in the composer for review.
-            </div>
-          </div>
-          <div class="field-control">
-            <select x-model="config.message_mode">
-              <option value="send">Send immediately</option>
-              <option value="draft">Draft in composer</option>
-            </select>
-          </div>
+          <div class="field-label"><div class="field-title">Interim preview</div><div class="field-description">Show bounded, ephemeral partial recognition while listening.</div></div>
+          <div class="field-control"><input type="checkbox" x-model="config.interim_results" aria-label="Interim preview" /></div>
         </div>
-
         <div class="field">
-          <div class="field-label">
-            <div class="field-title">Silence Threshold</div>
-            <div class="field-description">
-              Minimum detected signal before voice input switches from listening to recording.
-            </div>
-          </div>
-          <div class="field-control">
-            <input type="range" min="0" max="1" step="0.01" x-model.number="config.silence_threshold" />
-            <span class="range-value" x-text="config.silence_threshold"></span>
-          </div>
+          <div class="field-label"><div class="field-title">Final transcript</div><div class="field-description">Insert final text for review, or send it immediately as literal text without command expansion.</div></div>
+          <div class="field-control"><label class="visually-hidden" for="browser-speech-final-mode">Final transcript behavior</label><select id="browser-speech-final-mode" x-model="config.message_mode" aria-label="Final transcript behavior"><option value="draft">Insert in composer</option><option value="send">Send immediately</option></select></div>
         </div>
-
-        <div class="field">
-          <div class="field-label">
-            <div class="field-title">Silence Duration</div>
-            <div class="field-description">
-              Milliseconds of silence required before the recording enters the waiting phase.
-            </div>
-          </div>
-          <div class="field-control">
-            <input type="number" min="100" step="100" x-model.number="config.silence_duration" />
-          </div>
-        </div>
-
-        <div class="field">
-          <div class="field-label">
-            <div class="field-title">Waiting Timeout</div>
-            <div class="field-description">
-              Milliseconds to wait after silence before audio is sent for transcription.
-            </div>
-          </div>
-          <div class="field-control">
-            <input type="number" min="100" step="100" x-model.number="config.waiting_timeout" />
-          </div>
+        <div class="field browser-speech-privacy" role="note">
+          <div class="field-label"><div class="field-title">Ephemeral recognition handling</div><div class="field-description">Agent Zero requests no raw audio stream and persists no raw audio or interim transcript. Final text leaves this plugin only through the selected composer action, then follows normal composer or chat persistence.</div></div>
         </div>
       </div>
     </template>

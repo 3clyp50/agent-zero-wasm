@@ -91,6 +91,10 @@ function cleanPresetSlot(
   for (const [key, value] of Object.entries(slot || {})) {
     if (key.startsWith('_')) continue;
     if (stripApiKey && key === 'api_key') continue;
+    if ((key === 'provider' || key === 'name') && value === '') {
+      clean[key] = value;
+      continue;
+    }
     if (key === 'api_base' && value === '') {
       clean[key] = value;
       continue;
@@ -109,6 +113,10 @@ function cleanPresetSlot(
 
 function hasModelIdentity(slot) {
   return !!(slot?.provider || slot?.name);
+}
+
+function hasExplicitModelIdentity(slot) {
+  return ['provider', 'name'].some(key => Object.prototype.hasOwnProperty.call(slot || {}, key));
 }
 
 export function mergeModelSlot(baseSlot, presetSlot, stripApiKey = true, slotKey = '') {
@@ -150,7 +158,6 @@ export function configFromPreset(preset, baseConfig, stripApiKey = true) {
   for (const [slotKey, sectionKey] of slots) {
     const slot = preset?.[slotKey];
     if (!slot || typeof slot !== 'object') continue;
-    if (!hasModelIdentity(slot)) continue;
     config[sectionKey] = mergeModelSlot(config[sectionKey] || {}, slot, stripApiKey, slotKey);
   }
 
@@ -250,7 +257,7 @@ export const store = createStore("modelConfig", {
     const allProviders = [];
     const provSeen = new Set();
     for (const p of [...this.chatProviders, ...this.embeddingProviders]) {
-      if (!p.value || provSeen.has(p.value.toLowerCase())) continue;
+      if (!p.value || p.api_key_mode === 'none' || provSeen.has(p.value.toLowerCase())) continue;
       provSeen.add(p.value.toLowerCase());
       allProviders.push({ value: p.value, label: p.label || p.value, has_key: !!this.apiKeyStatus[p.value] });
     }
@@ -423,12 +430,12 @@ export const store = createStore("modelConfig", {
       for (const slot of ['chat', 'utility']) {
         if (p[slot]) {
           const rest = cleanPresetSlot(p[slot], true, slot, isDefault);
-          if (hasModelIdentity(rest)) c[slot] = rest;
+          if (hasModelIdentity(rest) || hasExplicitModelIdentity(rest)) c[slot] = rest;
         }
       }
       if (p.embedding) {
         const embedding = cleanPresetSlot(p.embedding, true, 'embedding', isDefault);
-        if (hasModelIdentity(embedding)) c.embedding = embedding;
+        if (hasModelIdentity(embedding) || hasExplicitModelIdentity(embedding)) c.embedding = embedding;
       }
       return c;
     });
@@ -562,6 +569,15 @@ export const store = createStore("modelConfig", {
 
   getSearchType(key) {
     return key === 'embedding_model' ? 'embedding' : 'chat';
+  },
+
+  providerUsesApiKey(provider, modelType = 'chat') {
+    if (!provider) return false;
+    const providers = modelType === 'embedding' ? this.embeddingProviders : this.chatProviders;
+    const row = providers.find(item => item.value === provider)
+      || this.chatProviderDetails.find(item => item.value === provider)
+      || this.embeddingProviderDetails.find(item => item.value === provider);
+    return row?.api_key_mode !== 'none';
   },
 
   async searchModelsDetailed(provider, query, modelType, apiBase) {

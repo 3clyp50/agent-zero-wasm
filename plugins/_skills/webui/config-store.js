@@ -4,6 +4,39 @@ import { store as chatsStore } from "/components/sidebar/chats/chats-store.js";
 import { toastFrontendError } from "/components/notifications/notification-store.js";
 
 const CATALOG_API = "/plugins/_skills/skills_catalog";
+const MAX_IMPORTED_SKILL_BYTES = 12_000;
+
+function unquoteMetadata(value) {
+  const text = String(value || "").trim();
+  if (
+    text.length >= 2
+    && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))
+  ) return text.slice(1, -1).trim();
+  return text;
+}
+
+function parseImportedSkill(file, content) {
+  if (!file || file.name !== "SKILL.md" || file.size > MAX_IMPORTED_SKILL_BYTES) {
+    throw new Error("Choose a SKILL.md file no larger than 12 KB.");
+  }
+  if (typeof content !== "string" || !content || new TextEncoder().encode(content).length > MAX_IMPORTED_SKILL_BYTES) {
+    throw new Error("SKILL.md content is empty or too large.");
+  }
+  const match = content.match(/^---\r?\n([\s\S]{1,2000}?)\r?\n---(?:\r?\n|$)/);
+  if (!match) throw new Error("SKILL.md needs simple YAML frontmatter with name and description.");
+  const metadata = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    const field = line.match(/^(name|description):\s*(.+)$/);
+    if (!field || field[1] in metadata) {
+      throw new Error("Only one-line name and description metadata is supported.");
+    }
+    metadata[field[1]] = unquoteMetadata(field[2]);
+  }
+  if (!metadata.name || !metadata.description || metadata.name.length > 100 || metadata.description.length > 500) {
+    throw new Error("SKILL.md name or description is invalid.");
+  }
+  return { filename: "SKILL.md", ...metadata, content };
+}
 
 function normalizeEntry(entry) {
   if (!entry) return null;
@@ -76,6 +109,7 @@ window.createSkillsConfigModel = (context, config) => ({
   selectedSkills: [],
   hiddenSkills: [],
   chatContextAvailable: false,
+  importingSkill: false,
 
   initDefaults() {
     ensureConfig(config);
@@ -140,10 +174,11 @@ window.createSkillsConfigModel = (context, config) => ({
   },
 
   visibilityButtonTitle(skill) {
+    const name = String(skill?.name || "skill").trim() || "skill";
     if (this.isHidden(skill)) {
-      return this.isChatMode ? "Show in this chat" : "Show by default";
+      return this.isChatMode ? `Show ${name} in this chat` : `Show ${name} by default`;
     }
-    return this.isChatMode ? "Hide in this chat" : "Hide by default";
+    return this.isChatMode ? `Hide ${name} in this chat` : `Hide ${name} by default`;
   },
 
   visibilityButtonIcon(skill) {
@@ -172,6 +207,10 @@ window.createSkillsConfigModel = (context, config) => ({
     if (this.catalogMap.has(key)) return false;
     if (entry.name && this.catalogMap.has(String(entry.name).trim().toLowerCase())) return false;
     return true;
+  },
+
+  isImported(skill) {
+    return (this._resolveEntry(skill) || skill)?.origin === "Imported in browser";
   },
 
   labelForEntry(entry) {
@@ -310,10 +349,12 @@ window.createSkillsConfigModel = (context, config) => ({
         project_name: context.projectName || "",
         ...(skill
           ? {
-              skill: {
-                name: String(skill.name || "").trim(),
-                path: String(skill.path || "").trim(),
-              },
+              skill: action === "import"
+                ? skill
+                : {
+                    name: String(skill.name || "").trim(),
+                    path: String(skill.path || "").trim(),
+                  },
             }
           : {}),
       });
@@ -332,6 +373,28 @@ window.createSkillsConfigModel = (context, config) => ({
     } finally {
       this.mutatingChat = false;
     }
+  },
+
+  async importSkillFile(event) {
+    const input = event?.target;
+    const file = input?.files?.[0];
+    if (!file) return;
+    this.importingSkill = true;
+    try {
+      if (!this.chatContextAvailable) throw new Error("Open a chat before importing a skill.");
+      const parsed = parseImportedSkill(file, await file.text());
+      await this.submitChatAction("import", parsed);
+    } catch (error) {
+      await toastFrontendError(error?.message || "Failed to import skill", "Skills");
+    } finally {
+      if (input) input.value = "";
+      this.importingSkill = false;
+    }
+  },
+
+  async removeImportedSkill(skill) {
+    if (!this.isImported(skill)) return;
+    await this.submitChatAction("remove", skill);
   },
 
   async openSkill(skill) {

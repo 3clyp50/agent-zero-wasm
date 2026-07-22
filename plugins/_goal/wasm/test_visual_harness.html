@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Agent Zero WASM Goal Visual Harness</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --color-background: #0a0f12;
+      --color-panel: #0f171b;
+      --color-panel-soft: #121d22;
+      --color-text: #e7efed;
+      --color-border: #28433f;
+      --color-warning: #e8bd66;
+      --color-success: #73e7bf;
+      --color-accent: #71f0c7;
+      --spacing-xs: 0.25rem;
+      --spacing-sm: 0.55rem;
+      --font-family-main: Inter, ui-sans-serif, system-ui, sans-serif;
+      font-family: var(--font-family-main);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --color-background: #f4f8f7;
+      --color-panel: #ffffff;
+      --color-panel-soft: #edf5f2;
+      --color-text: #14211f;
+      --color-border: #bdd2cc;
+      --color-warning: #8a5a00;
+      --color-success: #087a59;
+      --color-accent: #087f61;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 1.5rem;
+      background:
+        radial-gradient(circle at 15% 0%, color-mix(in srgb, var(--color-accent) 9%, transparent), transparent 34rem),
+        var(--color-background);
+      color: var(--color-text);
+    }
+
+    .shell {
+      width: min(940px, 100%);
+      min-height: min(720px, calc(100vh - 3rem));
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      border: 1px solid var(--color-border);
+      border-radius: 22px;
+      overflow: hidden;
+      background: color-mix(in srgb, var(--color-panel) 94%, transparent);
+      box-shadow: 0 24px 90px rgb(0 0 0 / 0.22);
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      min-width: 0;
+      padding: 1rem 1.15rem;
+      border-bottom: 1px solid color-mix(in srgb, var(--color-border) 66%, transparent);
+    }
+
+    .logo {
+      width: 2.4rem;
+      height: 2.4rem;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border: 1px solid color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+      border-radius: 13px;
+      color: var(--color-accent);
+      font-weight: 800;
+    }
+
+    .brand { min-width: 0; }
+    .brand strong, .brand span { display: block; }
+    .brand strong { font-size: 0.96rem; }
+    .brand span { margin-top: 0.1rem; opacity: 0.54; font-size: 0.76rem; }
+
+    .runtime-pill {
+      margin-left: auto;
+      padding: 0.35rem 0.58rem;
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      color: color-mix(in srgb, var(--color-text) 70%, transparent);
+      font-size: 0.72rem;
+      white-space: nowrap;
+    }
+
+    main {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 1rem;
+      padding: clamp(1rem, 3vw, 2rem);
+    }
+
+    .message {
+      max-width: 37rem;
+      padding: 0.9rem 1rem;
+      border: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--color-panel-soft) 75%, transparent);
+      line-height: 1.45;
+      font-size: 0.88rem;
+    }
+
+    .message small {
+      display: block;
+      margin-bottom: 0.3rem;
+      color: var(--color-accent);
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+
+    .composer-wrap {
+      margin: 0 clamp(0.75rem, 2.5vw, 1.5rem) clamp(0.75rem, 2.5vw, 1.5rem);
+      border: 1px solid var(--color-border);
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--color-panel-soft) 70%, var(--color-panel));
+      overflow: hidden;
+    }
+
+    #progress-bar-box {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid color-mix(in srgb, var(--color-border) 66%, transparent);
+    }
+
+    .goal-strip-root { width: 100%; min-width: 0; }
+
+    .composer {
+      display: flex;
+      align-items: flex-end;
+      gap: 0.65rem;
+      padding: 0.75rem;
+    }
+
+    textarea {
+      min-width: 0;
+      flex: 1 1 auto;
+      min-height: 3.15rem;
+      resize: none;
+      padding: 0.7rem;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--color-text);
+      font: inherit;
+    }
+
+    .send {
+      min-width: 5.2rem;
+      height: 2.55rem;
+      border: none;
+      border-radius: 12px;
+      background: var(--color-accent);
+      color: #071511;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    #harness-status {
+      position: fixed;
+      left: -9999px;
+    }
+
+    @media (max-width: 520px) {
+      body { padding: 0; place-items: stretch; }
+      .shell { min-height: 100vh; border: 0; border-radius: 0; }
+      header { padding: 0.8rem; }
+      .runtime-pill { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; }
+      main { padding: 1rem 0.8rem; }
+      .composer-wrap { margin: 0 0.55rem 0.55rem; }
+      .composer { gap: 0.4rem; padding: 0.55rem; }
+      .send { min-width: 4.2rem; }
+    }
+  </style>
+</head>
+<body>
+  <section class="shell" aria-label="Agent Zero Goal browser preview">
+    <header>
+      <div class="logo" aria-hidden="true">A0</div>
+      <div class="brand">
+        <strong>Agent Zero</strong>
+        <span>WebAssembly edition</span>
+      </div>
+      <div class="runtime-pill">Browser-local goal</div>
+    </header>
+
+    <main>
+      <div class="message">
+        <small>A0 · WASM</small>
+        The goal lifecycle is stored per chat in this browser. Pause, edit, resume, or finish it without Docker.
+      </div>
+    </main>
+
+    <section class="composer-wrap" aria-label="Chat composer with goal">
+      <div id="progress-bar-box" class="has-goal-bar">
+        <div class="goal-strip-root" id="goal-root"></div>
+      </div>
+      <div class="composer">
+        <textarea aria-label="Message" placeholder="Give Agent Zero a task…"></textarea>
+        <button class="send" type="button">Send</button>
+      </div>
+    </section>
+  </section>
+  <span id="harness-status" role="status" aria-live="polite"></span>
+
+  <script type="module">
+    import { GOAL_STORAGE_KEY, GoalStore } from "/plugins/_goal/wasm/runtime.js";
+
+    const theme = new URLSearchParams(location.search).get("theme") === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    const extension = await fetch(
+      "/plugins/_goal/extensions/webui/chat-input-progress-start/goal-strip.html",
+    ).then((response) => response.text());
+    const extensionStyle = extension.match(/<style>([\s\S]*?)<\/style>/)?.[1] || "";
+    const style = document.createElement("style");
+    style.textContent = extensionStyle;
+    document.head.append(style);
+
+    localStorage.removeItem(GOAL_STORAGE_KEY);
+    const store = new GoalStore({ storage: localStorage });
+    const contextId = "visual-goal-chat";
+    store.create(
+      contextId,
+      "Reach full WebUI parity while keeping the Agent Zero plugin boundary intact",
+      { createdBy: "user", tokenBudget: 12000 },
+    );
+
+    const root = document.getElementById("goal-root");
+    const announcer = document.getElementById("harness-status");
+    let editing = false;
+
+    function icon(name) {
+      const span = document.createElement("span");
+      span.className = "material-symbols-outlined";
+      span.setAttribute("aria-hidden", "true");
+      span.textContent = name;
+      return span;
+    }
+
+    function action(label, iconName, handler) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "goal-strip-action";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.append(icon(iconName));
+      button.addEventListener("click", handler);
+      return button;
+    }
+
+    function render() {
+      root.replaceChildren();
+      const goal = store.get(contextId);
+      if (!goal || goal.status === "complete") return;
+      const bar = document.createElement("div");
+      bar.className = `goal-strip is-${goal.status}`;
+      const statusIcon = icon(goal.status === "active" ? "◎" : goal.status === "paused" ? "Ⅱ" : "!");
+      statusIcon.classList.add("goal-strip-icon");
+      bar.append(statusIcon);
+
+      if (editing) {
+        const editor = document.createElement("div");
+        editor.className = "goal-strip-edit";
+        const label = document.createElement("label");
+        label.className = "goal-strip-sr-only";
+        label.htmlFor = "visual-goal-objective";
+        label.textContent = "Goal objective";
+        const input = document.createElement("input");
+        input.id = "visual-goal-objective";
+        input.className = "goal-strip-input";
+        input.maxLength = 4096;
+        input.value = goal.objective;
+        const save = () => {
+          const value = input.value.trim();
+          if (!value) return;
+          store.update(contextId, { objective: value, status: "active" });
+          editing = false;
+          announcer.textContent = "Goal updated";
+          render();
+        };
+        const cancel = () => {
+          editing = false;
+          announcer.textContent = "Goal edit cancelled";
+          render();
+        };
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") { event.preventDefault(); save(); }
+          if (event.key === "Escape") { event.preventDefault(); cancel(); }
+        });
+        editor.append(label, input, action("Save goal", "✓", save), action("Cancel goal edit", "×", cancel));
+        bar.append(editor);
+        queueMicrotask(() => input.focus());
+      } else {
+        const copy = document.createElement("div");
+        copy.className = "goal-strip-copy";
+        copy.setAttribute("aria-live", "polite");
+        const status = document.createElement("span");
+        status.className = "goal-strip-status";
+        status.textContent = goal.status === "active" ? "Pursuing goal" : goal.status === "paused" ? "Goal paused" : "Goal blocked";
+        const objective = document.createElement("span");
+        objective.className = "goal-strip-objective";
+        objective.textContent = goal.objective;
+        const elapsed = document.createElement("span");
+        elapsed.className = "goal-strip-time";
+        elapsed.textContent = `• ${store.elapsedSeconds(goal)}s`;
+        copy.append(status, objective, elapsed);
+        const actions = document.createElement("div");
+        actions.className = "goal-strip-actions";
+        actions.append(
+          action("Edit goal", "✎", () => { editing = true; render(); }),
+          action(goal.status === "active" ? "Pause goal" : "Resume goal", goal.status === "active" ? "Ⅱ" : "▶", () => {
+            store.update(contextId, { status: goal.status === "active" ? "paused" : "active" });
+            announcer.textContent = goal.status === "active" ? "Goal paused" : "Goal resumed";
+            render();
+          }),
+          action("Delete goal", "⌫", () => {
+            store.delete(contextId);
+            announcer.textContent = "Goal deleted";
+            render();
+          }),
+        );
+        bar.append(copy, actions);
+      }
+      root.append(bar);
+    }
+
+    render();
+    globalThis.__goalHarness = {
+      store,
+      contextId,
+      render,
+      overflow() {
+        return {
+          viewport: document.documentElement.scrollWidth,
+          width: document.documentElement.clientWidth,
+          shell: document.querySelector(".shell").getBoundingClientRect().toJSON(),
+          bar: document.querySelector(".goal-strip")?.getBoundingClientRect().toJSON(),
+        };
+      },
+    };
+  </script>
+</body>
+</html>

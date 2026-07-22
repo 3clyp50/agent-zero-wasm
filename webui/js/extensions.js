@@ -1,5 +1,6 @@
 import * as api from "./api.js";
 import * as cache from "./cache.js";
+import { importExtensionModules } from "./extension-imports.js";
 
 /**
  * @typedef {string} WebuiExtension
@@ -65,11 +66,8 @@ export async function loadJsExtensions(extensionPoint) {
       filters: ["*.js", "*.mjs"],
     });
     /** @type {JsExtensionImport[]} */
-    const imports = await Promise.all(
-      response.extensions.map(async (path) => ({
-        path,
-        module: await import(normalizePath(path))
-      }))
+    const imports = await importExtensionModules(
+      response.extensions.map(normalizePath),
     );
     cache.add(JS_CACHE_AREA, extensionPoint, imports);
     return imports;

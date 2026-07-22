@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "runtime": "browser-wasm",
+  "plugins": [
+    {
+      "id": "_model_config",
+      "title": "Model Configuration",
+      "description": "Browser-local model presets, provider choices, model search, and Worker-only API keys.",
+      "version": "2.1.0",
+      "capability": "model-config",
+      "gate": "browser-provider-api",
+      "available": true,
+      "availability_reason": "Runs through the browser provider Worker without exposing credentials to Pyodide.",
+      "always_enabled": true,
+      "settings_sections": ["agent"],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "webui/main.html",
+        "config": "webui/config.html",
+        "thumbnail": "webui/thumbnail.jpg"
+      },
+      "extensions": [
+        "extensions/webui/chat-input-progress-start/model-switcher.html",
+        "extensions/webui/apply_snapshot_before/refresh-switcher.js"
+      ],
+      "actions": ["get_config", "get_default_config", "save_config", "list_configs", "get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {},
+      "readme": "# Model Configuration\n\nThe WebAssembly port keeps Agent Zero's preset and model-selection experience. Provider calls run from a dedicated browser Worker. API keys remain only in that Worker's memory and are never returned by plugin APIs or stored by this registry. Project and agent-profile overrides are not available in the standalone browser runtime."
+    },
+    {
+      "id": "_onboarding",
+      "title": "Onboarding Wizard",
+      "description": "Browser setup for the offline demo and browser-accessible model providers.",
+      "version": "1.0.0",
+      "capability": "onboarding",
+      "gate": "browser-configuration",
+      "available": true,
+      "availability_reason": "Configures only providers the browser runtime can execute directly.",
+      "always_enabled": true,
+      "settings_sections": [],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "webui/main.html",
+        "config": "",
+        "thumbnail": "webui/thumbnail.jpg"
+      },
+      "extensions": [],
+      "actions": ["get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {},
+      "readme": "# Onboarding Wizard\n\nThis browser-specific entrypoint links to the real Model Presets, API Keys, and runtime endpoint controls. It does not claim host setup, Docker access, or account OAuth."
+    },
+    {
+      "id": "_oauth",
+      "title": "OAuth Connections",
+      "description": "Unavailable in WebAssembly: account login requires a protected backend callback and token proxy.",
+      "version": "0.1.0",
+      "capability": "oauth",
+      "gate": "protected-backend-required",
+      "available": false,
+      "availability_reason": "Account authentication and protected token proxying are not implemented in this browser runtime.",
+      "always_enabled": false,
+      "settings_sections": ["external"],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "webui/main.html",
+        "config": "",
+        "thumbnail": "webui/thumbnail.jpg"
+      },
+      "extensions": [],
+      "actions": ["get_toggle_status", "get_doc"],
+      "default_config": {},
+      "readme": "# OAuth Connections\n\nOAuth is intentionally unavailable in this standalone browser runtime. A safe implementation needs a protected backend callback, private token storage, refresh handling, and a credentialed proxy. This port provides no fake login button and accepts no authorization material."
+    },
+    {
+      "id": "_skills",
+      "title": "Skills",
+      "description": "Load bounded built-in or imported skill instructions into the current browser chat.",
+      "version": "1.0.0",
+      "capability": "skills",
+      "gate": "skills-runtime",
+      "available": true,
+      "availability_reason": "The browser runtime persists and injects bounded skill snapshots per chat.",
+      "always_enabled": true,
+      "settings_sections": ["agent"],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "",
+        "config": "webui/config.html",
+        "thumbnail": "webui/thumbnail.png"
+      },
+      "extensions": ["extensions/webui/initFw_end/skills-menu-injector.js"],
+      "actions": ["get_config", "get_default_config", "save_config", "list_configs", "get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {
+        "hidden_skills": []
+      },
+      "readme": "# Skills\n\nThe WebAssembly port keeps the `_skills` plugin boundary. Skills can be searched, inspected, imported from bounded Markdown, and loaded into a chat. Loaded instructions are included in the next provider context. There is no host skill scan or arbitrary filesystem access."
+    },
+    {
+      "id": "_commands",
+      "title": "Commands",
+      "description": "Browser-local slash-command templates and a fixed set of safe declarative actions.",
+      "version": "0.5.0",
+      "capability": "commands",
+      "gate": "commands-runtime",
+      "available": true,
+      "availability_reason": "Text templates execute in the composer; Python hooks are intentionally unavailable.",
+      "always_enabled": true,
+      "settings_sections": [],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "webui/main.html",
+        "config": "",
+        "thumbnail": "webui/thumbnail.png"
+      },
+      "extensions": [
+        "extensions/webui/chat-input-box-start/commands-menu.html",
+        "extensions/webui/send_message_before/_10_resolve_slash_command.js"
+      ],
+      "actions": ["get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {},
+      "readme": "# Commands\n\nThe WebAssembly port preserves `_commands` for browser-local text templates and fixed declarative actions. It does not execute Python hooks, shell commands, subprocesses, or host files."
+    },
+    {
+      "id": "_memory",
+      "title": "Memory",
+      "description": "Explicit browser-local notes with bounded deterministic lexical recall.",
+      "version": "1.0.0",
+      "capability": "memory",
+      "gate": "memory-runtime",
+      "available": true,
+      "availability_reason": "Notes persist in browser storage and are recalled without a host vector database.",
+      "always_enabled": true,
+      "settings_sections": ["agent"],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "webui/main.html",
+        "config": "webui/config.html",
+        "thumbnail": "webui/thumbnail.jpg"
+      },
+      "extensions": [
+        "extensions/webui/_sidebar-quick-actions-main-start/memory-entry.html",
+        "extensions/webui/sidebar-quick-actions-dropdown-start/memory-entry.html"
+      ],
+      "actions": ["get_config", "get_default_config", "save_config", "list_configs", "get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {},
+      "readme": "# Memory\n\nThe WebAssembly port keeps `_memory` as an explicit browser-local store. Notes can be created and managed through the dashboard and recalled by bounded lexical overlap. It does not expose host knowledge folders, embeddings, or automatic memorization."
+    },
+    {
+      "id": "_goal",
+      "title": "Goals",
+      "description": "Per-chat goals with browser-local persistence, progress controls, model tools, and bounded continuation.",
+      "version": "1.0.0",
+      "capability": "goal",
+      "gate": "goal-runtime",
+      "available": true,
+      "availability_reason": "Goals are stored per chat and executed through the fixed browser runtime.",
+      "always_enabled": true,
+      "settings_sections": [],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "",
+        "config": "",
+        "thumbnail": "webui/thumbnail.png"
+      },
+      "extensions": [
+        "extensions/webui/chat-input-progress-start/goal-strip.html"
+      ],
+      "actions": ["get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {},
+      "readme": "# Goals\n\nThe WebAssembly port keeps `_goal` as one browser-local per-chat goal store. The progress strip, slash command, prompt context, fixed model tool, chat transfer, and bounded continuation all use that same store."
+    },
+    {
+      "id": "_chat_compaction",
+      "title": "Chat Compaction",
+      "description": "Compact a chat into a concise continuation record through the selected browser model.",
+      "version": "1.0.0",
+      "capability": "chat-compaction",
+      "gate": "chat-compaction-runtime",
+      "available": true,
+      "availability_reason": "Compaction runs under the same per-chat mutation lock as ordinary messages.",
+      "always_enabled": true,
+      "settings_sections": [],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "",
+        "config": "",
+        "thumbnail": "webui/thumbnail.png"
+      },
+      "extensions": [
+        "extensions/webui/chat-input-bottom-actions-start/compact-button.html"
+      ],
+      "actions": ["get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {},
+      "readme": "# Chat Compaction\n\nThe WebAssembly port summarizes chat history with the selected browser model, then atomically replaces that history under the shared per-chat mutation lock. It does not use a host daemon or hidden backend."
+    },
+    {
+      "id": "_whisper_stt",
+      "title": "Speech to Text",
+      "description": "Native browser speech recognition with explicit capability gating and composer delivery.",
+      "version": "1.0.0",
+      "capability": "speech-to-text",
+      "gate": "native-speech-recognition",
+      "available": true,
+      "availability_reason": "The controls activate only when the browser exposes its native speech-recognition API.",
+      "always_enabled": true,
+      "settings_sections": ["external"],
+      "per_project_config": false,
+      "per_agent_config": false,
+      "entrypoints": {
+        "main": "webui/main.html",
+        "config": "webui/config.html",
+        "thumbnail": "webui/thumbnail.jpg"
+      },
+      "extensions": [
+        "extensions/webui/page-head/runtime.html",
+        "extensions/webui/chat-input-box-end/microphone-button.html",
+        "extensions/webui/voice-settings-main/browser-speech-card.html"
+      ],
+      "actions": ["get_config", "get_default_config", "save_config", "list_configs", "get_toggle_status", "toggle_plugin", "get_doc"],
+      "default_config": {
+        "language": "en-US",
+        "continuous": false,
+        "interim_results": true,
+        "message_mode": "draft"
+      },
+      "readme": "# Speech to Text\n\nThe WebAssembly port uses the browser's native speech-recognition interface when available. Transcripts are delivered through the real composer draft or send path; audio and credentials are not persisted by Agent Zero."
+    }
+  ]
+}

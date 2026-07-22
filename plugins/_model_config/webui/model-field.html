@@ -28,6 +28,7 @@
       <div class="field-control">
         <select x-model="model.provider"
                 x-effect="$nextTick(() => { if (providers.length) $el.value = model.provider })"
+                :aria-label="modelType + ' model provider'"
                 @change="model.api_base = ''; model.kwargs = {}; model._kwargs_text = ''">
           <option value="">&mdash; select &mdash;</option>
           <template x-for="p in providers" :key="p.value">
@@ -44,13 +45,20 @@
         <div class="field-description">Model identifier. Click the field or search icon to browse available models.</div>
       </div>
       <div class="field-control" style="position:relative;"
-           x-data="{ results: [], open: false, searching: false,
-             doSearch() { if (this.searching) return; this.searching = true; $store.modelConfig.searchModels(_prov, model.name, searchType, _apiBase).then(r => { this.results = r; this.open = true; }).finally(() => this.searching = false); },
+           x-data="{ results: [], error: '', open: false, searching: false, requestId: 0, lastProvider: '',
+             resetSearch() { this.requestId += 1; this.results = []; this.error = ''; this.open = false; this.searching = false; },
+             doSearch() { if (this.searching) return; const requestId = ++this.requestId; const provider = _prov; this.searching = true; this.error = ''; $store.modelConfig.searchModelsDetailed(provider, model.name, searchType, _apiBase).then(r => { if (requestId !== this.requestId || provider !== _prov) return; this.results = r.models || []; this.error = r.error || ''; this.open = true; }).finally(() => { if (requestId === this.requestId) this.searching = false; }); },
              openSearch(trigger) { trigger?.scrollIntoView({ block: 'center' }); this.doSearch(); },
              grouped() { return $store.modelConfig.groupResults(this.results, model.name); }
            }"
+           x-init="lastProvider = _prov"
+           x-effect="if (lastProvider !== _prov) { lastProvider = _prov; resetSearch(); }"
            @click.outside="open = false">
-        <input type="text" x-model="model.name" style="padding-right:32px;"
+        <input type="text" x-model="model.name" style="padding-right:44px;"
+               :aria-label="modelType + ' model name'"
+               :aria-controls="modelType + '-model-search-results'"
+               :aria-expanded="open.toString()"
+               aria-autocomplete="list"
                @click="openSearch($el)"
                @keydown.enter.prevent="doSearch()" />
         <button class="model-search-btn"
@@ -58,28 +66,36 @@
                 @click="openSearch($el)"
                 :disabled="searching"
                 title="Search available models"
-                aria-label="Search available models">
+                :aria-label="'Search ' + modelType + ' models'"
+                :aria-controls="modelType + '-model-search-results'"
+                :aria-expanded="open.toString()"
+                :aria-busy="searching.toString()">
           <span class="material-symbols-outlined" :style="searching && 'opacity:0'">search</span>
           <span class="material-symbols-outlined model-search-spinner" :style="!searching && 'opacity:0'">progress_activity</span>
         </button>
-        <div class="model-search-results" x-show="open && results.length > 0" x-transition.opacity>
+        <div class="model-search-status" role="status" aria-live="polite" aria-atomic="true"
+             x-text="searching ? 'Searching available models' : (open ? (results.length ? results.length + ' models available' : (error || 'No models found')) : '')"></div>
+        <div class="model-search-results"
+             :id="modelType + '-model-search-results'"
+             role="listbox"
+             :aria-label="modelType + ' model search results'"
+             x-show="open && !searching"
+             x-transition.opacity>
           <template x-for="m in grouped().matched" :key="'m_'+m">
-            <div class="model-search-item matched" @click="model.name = m; open = false;" x-text="m"></div>
+            <button type="button" role="option" class="model-search-item matched" @click="model.name = m; open = false;" :aria-label="'Use ' + modelType + ' model ' + m" x-text="m"></button>
           </template>
           <div class="model-search-separator" x-show="grouped().matched.length > 0 && grouped().rest.length > 0"></div>
           <template x-for="m in grouped().rest" :key="'r_'+m">
-            <div class="model-search-item" @click="model.name = m; open = false;" x-text="m"></div>
+            <button type="button" role="option" class="model-search-item" @click="model.name = m; open = false;" :aria-label="'Use ' + modelType + ' model ' + m" x-text="m"></button>
           </template>
-        </div>
-        <div class="model-search-results" x-show="open && results.length === 0 && !searching">
-          <div class="model-search-item disabled">No models found</div>
+          <div class="model-search-item disabled" role="status" x-show="results.length === 0" x-text="error || 'No models found'"></div>
         </div>
       </div>
     </div>
 
     <!-- API key (store mode: config.html) -->
-    <template x-if="apiKeyMode === 'store'">
-      <div class="field">
+    <template x-if="apiKeyMode === 'store' && $store.modelConfig.providerUsesApiKey(_prov, searchType)">
+      <form class="field model-api-key-form" @submit.prevent>
         <div class="field-label">
           <div class="field-title">API key</div>
           <div class="field-description">Authentication key for this provider. Shared across all model slots using the same provider.</div>
@@ -88,10 +104,13 @@
           <input :type="showKey ? 'text' : 'password'"
                  :value="$store.modelConfig.apiKeyValues[_prov]"
                  :placeholder="$store.modelConfig.apiKeyStatus[_prov] ? '&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;' : ''"
+                 :aria-label="modelType + ' model API key for ' + (_prov || 'provider')"
                  autocomplete="off"
                  @input="$store.modelConfig.setApiKeyValue(_prov, $el.value)"
                  style="padding-right:32px;" />
-          <span class="material-symbols-outlined eye-toggle"
+          <button type="button" class="eye-toggle"
+                :aria-label="(showKey ? 'Hide ' : 'Show ') + modelType + ' model API key'"
+                :aria-pressed="showKey"
                 @click="
                   showKey = !showKey;
                   const prov = _prov;
@@ -99,14 +118,14 @@
                     $store.modelConfig.revealApiKey(prov).then(v => { if (v) $store.modelConfig.apiKeyValues[prov] = v; });
                   }
                 "
-                x-text="showKey ? 'visibility' : 'visibility_off'"></span>
+                ><span class="material-symbols-outlined" x-text="showKey ? 'visibility' : 'visibility_off'"></span></button>
         </div>
-      </div>
+      </form>
     </template>
 
     <!-- API key (inline mode: presets) -->
-    <template x-if="apiKeyMode === 'inline'">
-      <div class="field">
+    <template x-if="apiKeyMode === 'inline' && $store.modelConfig.providerUsesApiKey(_prov, searchType)">
+      <form class="field model-api-key-form" @submit.prevent>
         <div class="field-label">
           <div class="field-title">API key</div>
           <div class="field-description">Authentication key for this provider. Shared across all model slots using the same provider.</div>
@@ -114,8 +133,11 @@
         <div class="field-control" style="position:relative;" x-data="{ showKey: false, _revealed: '' }">
           <input :type="showKey ? 'text' : 'password'" x-model="model.api_key" autocomplete="off"
                  :placeholder="$store.modelConfig.apiKeyStatus[_prov] ? '&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;' : ''"
+                 :aria-label="modelType + ' model API key for ' + (_prov || 'provider')"
                  style="padding-right:32px;" />
-          <span class="material-symbols-outlined eye-toggle"
+          <button type="button" class="eye-toggle"
+                :aria-label="(showKey ? 'Hide ' : 'Show ') + modelType + ' model API key'"
+                :aria-pressed="showKey"
                 @click="
                   showKey = !showKey;
                   if (showKey && !model.api_key && $store.modelConfig.apiKeyStatus[_prov]) {
@@ -125,9 +147,9 @@
                     model.api_key = ''; _revealed = '';
                   }
                 "
-                x-text="showKey ? 'visibility' : 'visibility_off'"></span>
+                ><span class="material-symbols-outlined" x-text="showKey ? 'visibility' : 'visibility_off'"></span></button>
         </div>
-      </div>
+      </form>
     </template>
 
     <!-- Vision support (chat only) -->
@@ -139,7 +161,7 @@
         </div>
         <div class="field-control">
           <label class="toggle">
-            <input type="checkbox" x-model="model.vision" />
+            <input type="checkbox" x-model="model.vision" :aria-label="modelType + ' model supports vision'" />
             <span class="toggler"></span>
           </label>
         </div>
@@ -154,21 +176,21 @@
           <div class="field-description">Maximum number of tokens in the context window. System prompt, chat history, RAG and response all count towards this limit.</div>
         </div>
         <div class="field-control">
-          <input type="number" x-model.number="model.ctx_length" />
+          <input type="number" x-model.number="model.ctx_length" :aria-label="modelType + ' model context window size'" />
         </div>
       </div>
     </template>
 
     <!-- Advanced Settings (collapsed by default) -->
     <div class="advanced-section" x-data="{ advOpen: false }">
-      <div class="advanced-toggle" @click="advOpen = !advOpen">
+      <button type="button" class="advanced-toggle" @click="advOpen = !advOpen" :aria-label="modelType + ' model advanced settings'" :aria-controls="modelType + '-model-advanced-settings'" :aria-expanded="advOpen">
         <span class="material-symbols-outlined advanced-toggle-icon"
               :style="advOpen ? 'transform:rotate(90deg)' : ''"
               >chevron_right</span>
         <span>Advanced Settings</span>
-      </div>
+      </button>
 
-      <div class="advanced-body" x-show="advOpen" x-transition.opacity>
+      <div class="advanced-body" :id="modelType + '-model-advanced-settings'" x-show="advOpen" x-transition.opacity>
         <!-- API base URL -->
         <div class="field">
           <div class="field-label">
@@ -176,7 +198,7 @@
             <div class="field-description">Custom endpoint URL. Leave empty to use the provider's default.</div>
           </div>
           <div class="field-control">
-            <input type="text" x-model="model.api_base" />
+            <input type="text" x-model="model.api_base" :aria-label="modelType + ' model API base URL'" />
           </div>
         </div>
 
@@ -189,7 +211,7 @@
                 <div class="field-description">Portion of context window dedicated to chat history visible to the agent. Smaller size will result in shorter and more summarized history.</div>
               </div>
               <div class="field-control">
-                <input type="range" min="0.01" max="1" step="0.01" x-model.number="model.ctx_history" />
+                <input type="range" min="0.01" max="1" step="0.01" x-model.number="model.ctx_history" :aria-label="modelType + ' model context space for chat history'" />
                 <span class="range-value" x-text="model.ctx_history"></span>
               </div>
             </div>
@@ -200,7 +222,7 @@
                   <div class="field-description">Maximum number of embedded images used by the chat model. Set to 0 for unlimited.</div>
                 </div>
                 <div class="field-control">
-                  <input type="number" min="0" x-model.number="model.max_embeds" x-init="if (!model.max_embeds) model.max_embeds = 10" />
+                  <input type="number" min="0" x-model.number="model.max_embeds" x-init="if (!model.max_embeds) model.max_embeds = 10" :aria-label="modelType + ' model max embeds'" />
                 </div>
               </div>
             </template>
@@ -215,7 +237,7 @@
               <div class="field-description">Portion of context window used for utility model input messages.</div>
             </div>
             <div class="field-control">
-              <input type="range" min="0.01" max="1" step="0.01" x-model.number="model.ctx_input" />
+              <input type="range" min="0.01" max="1" step="0.01" x-model.number="model.ctx_input" :aria-label="modelType + ' model context space for utility input'" />
               <span class="range-value" x-text="model.ctx_input"></span>
             </div>
           </div>
@@ -228,7 +250,7 @@
             <div class="field-description">Limits the number of requests per minute. Waits if the limit is exceeded. Set to 0 to disable.</div>
           </div>
           <div class="field-control">
-            <input type="number" x-model.number="model.rl_requests" />
+            <input type="number" x-model.number="model.rl_requests" :aria-label="modelType + ' model requests per minute limit'" />
           </div>
         </div>
 
@@ -238,7 +260,7 @@
             <div class="field-description">Limits the number of input tokens per minute. Waits if the limit is exceeded. Set to 0 to disable.</div>
           </div>
           <div class="field-control">
-            <input type="number" x-model.number="model.rl_input" />
+            <input type="number" x-model.number="model.rl_input" :aria-label="modelType + ' model input tokens per minute limit'" />
           </div>
         </div>
 
@@ -249,7 +271,7 @@
               <div class="field-description">Limits the number of output tokens per minute. Waits if the limit is exceeded. Set to 0 to disable.</div>
             </div>
             <div class="field-control">
-              <input type="number" x-model.number="model.rl_output" />
+              <input type="number" x-model.number="model.rl_output" :aria-label="modelType + ' model output tokens per minute limit'" />
             </div>
           </div>
         </template>
@@ -264,6 +286,7 @@
           </div>
           <div class="field-control">
             <textarea x-model="model._kwargs_text"
+                      :aria-label="modelType + ' model additional parameters'"
                       @change="model.kwargs = $store.modelConfig.textToKwargs(model._kwargs_text)"></textarea>
           </div>
         </div>
@@ -279,6 +302,11 @@
     top: 50%;
     transform: translateY(-50%);
     font-size: 18px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    line-height: 1;
     cursor: pointer;
     user-select: none;
     opacity: 0.6;
@@ -292,8 +320,10 @@
     right: 8px;
     top: 50%;
     transform: translateY(-50%);
-    width: 20px;
-    height: 20px;
+    width: 2rem;
+    height: 2rem;
+    min-width: 24px;
+    min-height: 24px;
     padding: 0;
     display: grid;
     place-items: center;
@@ -319,6 +349,17 @@
   .model-search-spinner {
     animation: spin 0.8s linear infinite;
   }
+  .model-search-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   @keyframes spin {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
@@ -338,6 +379,12 @@
     padding: 4px;
   }
   .model-search-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     padding: 5px 8px;
     font-size: 0.8rem;
     border-radius: 4px;
@@ -374,6 +421,12 @@
     gap: 4px;
     font-size: 0.78rem;
     opacity: 0.6;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
     user-select: none;
     padding: 4px 0;

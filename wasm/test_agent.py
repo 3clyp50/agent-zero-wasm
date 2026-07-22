@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 import zipfile
 
-from wasm.agent import STATE_FILE, WasmAgent, WasmRuntime
+from wasm.agent import NUDGE_PROMPT, STATE_FILE, WasmAgent, WasmRuntime
 
 
 class WasmAgentTest(unittest.IsolatedAsyncioTestCase):
@@ -29,6 +29,121 @@ class WasmAgentTest(unittest.IsolatedAsyncioTestCase):
 
 
 class WasmRuntimeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_history_replacement_persists_and_a_reloaded_turn_appends(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            async def provider(payload):
+                user = [item["content"] for item in payload["messages"] if item.get("role") == "user"][-1]
+                return {"choices": [{"message": {"role": "assistant", "content": f"done: {user}"}}]}
+
+            first = WasmRuntime({"workspace": workspace}, provider=provider)
+            context = first.create_chat("compacted-history")
+            await first.chat("old request", context)
+            first.replace_history(
+                context,
+                [{"role": "assistant", "content": "Verified compacted summary."}],
+            )
+
+            second = WasmRuntime({"workspace": workspace}, provider=provider)
+            second.reload_state()
+            await second.chat("new request", context)
+            self.assertEqual(
+                second.read_history(context),
+                [
+                    {"role": "assistant", "content": "Verified compacted summary."},
+                    {"role": "user", "content": "new request"},
+                    {"role": "assistant", "content": "done: new request"},
+                ],
+            )
+
+    async def test_agent_setup_failure_settles_and_next_message_completes(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            runtime = WasmRuntime({"workspace": workspace})
+            context = runtime.create_chat("setup-failure")
+            started = runtime.begin_message("first turn", context)
+
+            with mock.patch.object(runtime, "_agent_for", side_effect=RuntimeError("hook failed")):
+                failed = await runtime.complete_message_api(started)
+
+            self.assertEqual(failed["response"]["status"], 500)
+            self.assertFalse(runtime.contexts[context]["running"])
+            self.assertFalse(runtime.contexts[context]["progress_active"])
+            self.assertEqual(runtime.contexts[context]["progress"], "Waiting for input")
+
+            completed = await runtime.chat("second turn", context)
+            self.assertIn("5050", completed["text"])
+            self.assertFalse(runtime.contexts[context]["running"])
+
+    async def test_direct_message_and_external_hook_query_are_bounded(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            queries = []
+
+            def external_prompt(_context_id, query):
+                queries.append(query)
+                return []
+
+            runtime = WasmRuntime(
+                {"workspace": workspace, "external_prompt_hook": external_prompt}
+            )
+            context = runtime.create_chat("bounded-input")
+            with self.assertRaisesRegex(ValueError, "too large"):
+                runtime.begin_message("x" * 64_001, context)
+
+            runtime.context_inspection(context, "q" * 5_399)
+            self.assertEqual(len(queries[-1]), 2_000)
+
+    async def test_nudge_preserves_interrupted_task_without_a_visible_error_turn(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            calls = []
+
+            async def provider(payload):
+                calls.append(payload)
+                if len(calls) == 1:
+                    raise RuntimeError("The active provider turn was nudged")
+                self.assertEqual(
+                    [
+                        message["content"]
+                        for message in payload["messages"]
+                        if message.get("role") == "user"
+                    ],
+                    ["Keep solving the original task", NUDGE_PROMPT],
+                )
+                return {
+                    "choices": [{
+                        "message": {
+                            "role": "assistant",
+                            "content": "Continued exactly once after the nudge.",
+                        }
+                    }]
+                }
+
+            runtime = WasmRuntime({"workspace": workspace}, provider=provider)
+            context = runtime.create_chat()
+            started = runtime.begin_message("Keep solving the original task", context)
+            cancelled = await runtime.complete_message_api(started)
+            self.assertTrue(cancelled["result"]["cancelled"])
+            self.assertFalse(runtime.contexts[context]["running"])
+            self.assertEqual(
+                [item["type"] for item in runtime.contexts[context]["logs"]],
+                ["user"],
+            )
+
+            continuation = runtime.begin_nudge(context)
+            self.assertEqual(continuation["message"], NUDGE_PROMPT)
+            completed = await runtime.complete_message_api(continuation)
+            self.assertEqual(
+                completed["result"]["text"],
+                "Continued exactly once after the nudge.",
+            )
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(
+                [item["type"] for item in runtime.contexts[context]["logs"]],
+                ["user", "response"],
+            )
+            self.assertNotIn(
+                NUDGE_PROMPT,
+                [item.get("content") for item in runtime.contexts[context]["logs"]],
+            )
+
     async def test_multichat_snapshot_persistence_and_rejects_api_key(self):
         with tempfile.TemporaryDirectory() as workspace:
             runtime = WasmRuntime({"workspace": workspace})
@@ -155,6 +270,30 @@ class WasmRuntimeTest(unittest.IsolatedAsyncioTestCase):
                 file_resolver["body"]["extensions"],
                 ["wasm/extensions/resolve-files.js"],
             )
+            plugin_extensions = await runtime.handle_api(
+                "/api/load_webui_extensions",
+                body={"extension_point": "initFw_end", "filters": ["*.js"]},
+            )
+            self.assertEqual(plugin_extensions["body"]["extensions"], [])
+            memory_main = await runtime.handle_api(
+                "/api/load_webui_extensions",
+                body={
+                    "extension_point": "sidebar-quick-actions-main-start",
+                    "filters": ["*.html"],
+                },
+            )
+            self.assertEqual(
+                memory_main["body"]["extensions"],
+                ["wasm/components/runtime-action.html"],
+            )
+            memory_dropdown = await runtime.handle_api(
+                "/api/load_webui_extensions",
+                body={
+                    "extension_point": "sidebar-quick-actions-dropdown-start",
+                    "filters": ["*.html"],
+                },
+            )
+            self.assertEqual(memory_dropdown["body"]["extensions"], [])
             banners = await runtime.handle_api("/api/banners", body={})
             banner = banners["body"]["banners"][0]
             self.assertFalse(banner["dismissible"])
@@ -175,15 +314,10 @@ class WasmRuntimeTest(unittest.IsolatedAsyncioTestCase):
             model_config = await runtime.handle_api(
                 "/api/plugins/_model_config/model_config_get", body={}
             )
-            self.assertTrue(model_config["body"]["model_configured"])
-            self.assertEqual(
-                model_config["body"]["config"]["chat_model"]["provider"],
-                "wasm",
-            )
-            self.assertNotIn(
-                "api_key",
-                model_config["body"]["config"]["chat_model"],
-            )
+            self.assertEqual(model_config["status"], 404)
+            self.assertIn("Unsupported WebAssembly API", model_config["body"]["error"])
+            plugin_list = await runtime.handle_api("/api/plugins_list", body={})
+            self.assertEqual(plugin_list["status"], 404)
 
             configured = await runtime.handle_api(
                 "/api/wasm/config",
@@ -364,6 +498,45 @@ class WasmRuntimeTest(unittest.IsolatedAsyncioTestCase):
                 os.path.exists(os.path.join(workspace, "usr/uploads/orphan.txt"))
             )
 
+    async def test_attachment_manifest_preserves_relative_paths_duplicate_basenames_and_empty_files(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            runtime = WasmRuntime({"workspace": workspace})
+            manifest = [
+                {"name": "same.txt", "relative_path": "project/alpha/same.txt", "size": 5},
+                {"name": "same.txt", "relative_path": "project/beta/same.txt", "size": 4},
+                {"name": "empty.txt", "relative_path": "project/beta/empty.txt", "size": 0},
+            ]
+            body = [
+                {"kind": "text", "name": "text", "value": "inspect the folder"},
+                {"kind": "text", "name": "attachment_manifest", "value": json.dumps(manifest)},
+                {"kind": "file", "name": "attachments", "filename": "same.txt", "data": {"__base64__": base64.b64encode(b"alpha").decode("ascii")}},
+                {"kind": "file", "name": "attachments", "filename": "same.txt", "data": {"__base64__": base64.b64encode(b"beta").decode("ascii")}},
+                {"kind": "file", "name": "attachments", "filename": "empty.txt", "data": {"__base64__": ""}},
+            ]
+
+            started = runtime.begin_message_from_api(body)
+            context = started["context"]
+            self.assertEqual(
+                runtime.contexts[context]["logs"][0]["kvps"]["attachments"],
+                ["project/alpha/same.txt", "project/beta/same.txt", "project/beta/empty.txt"],
+            )
+            for item in manifest:
+                public_path = f"/workspace/usr/uploads/{item['relative_path']}"
+                self.assertIn(json.dumps(public_path), started["message"])
+                self.assertEqual(os.path.getsize(os.path.join(workspace, "usr/uploads", item["relative_path"])), item["size"])
+
+            forged = json.loads(json.dumps(manifest))
+            forged[0]["relative_path"] = "../same.txt"
+            rejected = await runtime.handle_api(
+                "/api/message_async",
+                body=[
+                    {"kind": "text", "name": "text", "value": "bad"},
+                    {"kind": "text", "name": "attachment_manifest", "value": json.dumps(forged[:1])},
+                    {"kind": "file", "name": "attachments", "filename": "same.txt", "data": {"__base64__": base64.b64encode(b"alpha").decode("ascii")}},
+                ],
+            )
+            self.assertEqual(rejected["status"], 400)
+
     async def test_contained_file_browser_api(self):
         with tempfile.TemporaryDirectory() as workspace:
             runtime = WasmRuntime({"workspace": workspace})
@@ -471,6 +644,232 @@ class WasmRuntimeTest(unittest.IsolatedAsyncioTestCase):
                 runtime.write_text_file("/workspace/../escape.txt", "no")
             with self.assertRaises(ValueError):
                 runtime.read_text_file(f"/workspace/{STATE_FILE}")
+
+
+class WasmExternalPluginHooksTest(unittest.IsolatedAsyncioTestCase):
+    async def test_history_context_and_chat_transfer_are_bounded_and_recoverable(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            def external_prompt(context_id, query):
+                return json.dumps([
+                    {
+                        "role": "system",
+                        "content": f"Loaded skill instructions for {context_id}",
+                    },
+                    {
+                        "role": "system",
+                        "content": f"Browser-local memory for {query}",
+                    },
+                ])
+
+            runtime = WasmRuntime(
+                {"workspace": workspace, "external_prompt_hook": external_prompt}
+            )
+            context = runtime.create_chat("transfer-source", "Transfer source")
+            await runtime.chat("Run the offline tool", context)
+
+            history = await runtime.handle_api(
+                "/api/history_get", body={"context": context}
+            )
+            self.assertEqual(history["status"], 200)
+            self.assertIn("## User\n\nRun the offline tool", history["body"]["history"])
+            self.assertGreater(history["body"]["tokens"], 0)
+
+            inspected = await runtime.handle_api(
+                "/api/ctx_window_get",
+                body={"context": context, "text": "next turn"},
+            )
+            messages = json.loads(inspected["body"]["content"])
+            self.assertEqual(messages[-3]["content"], f"Loaded skill instructions for {context}")
+            self.assertEqual(messages[-2]["content"], "Browser-local memory for next turn")
+            self.assertEqual(messages[-1], {"role": "user", "content": "next turn"})
+            self.assertGreater(inspected["body"]["tokens"], 0)
+
+            exported = runtime.export_chat(context)
+            imported = runtime.import_chat(exported)
+            self.assertNotEqual(imported, context)
+            self.assertEqual(runtime.contexts[imported]["name"], "Transfer source")
+            self.assertEqual(runtime.visible_history(imported), runtime.visible_history(context))
+            self.assertFalse(runtime.contexts[imported]["running"])
+            self.assertGreater(len(runtime.contexts[imported]["logs"]), 0)
+
+            with self.assertRaisesRegex(ValueError, "invalid"):
+                runtime.import_chat({**exported, "api_key": "must-not-cross"})
+            forged = json.loads(json.dumps(exported))
+            forged["messages"][0]["credential"] = "must-not-cross"
+            with self.assertRaisesRegex(ValueError, "invalid"):
+                runtime.import_chat(forged)
+
+    async def test_external_prompt_and_tools_are_bounded_and_ordered_between_history_and_user(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            captured: list[dict] = []
+            prompt_queries: list[tuple[str, str]] = []
+
+            async def provider(payload):
+                captured.append(json.loads(json.dumps(payload)))
+                return {"choices": [{"message": {"role": "assistant", "content": "ok"}}]}
+
+            def external_prompt(context_id, query):
+                prompt_queries.append((context_id, query))
+                return json.dumps(
+                    [
+                        {
+                            "role": "system",
+                            "content": "Loaded skill instructions: Browser Skill\n\nSKILL BODY",
+                        },
+                        {
+                            "role": "system",
+                            "content": f"Browser-local lexical memory: {query}",
+                        },
+                    ]
+                )
+
+            external_tool = {
+                "type": "function",
+                "function": {
+                    "name": "plugin_note_save",
+                    "description": "Save an explicit browser plugin note.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"text": {"type": "string"}},
+                        "required": ["text"],
+                        "additionalProperties": False,
+                    },
+                },
+            }
+            runtime = WasmRuntime(
+                {
+                    "workspace": workspace,
+                    "external_prompt_hook": external_prompt,
+                    "external_tools": [
+                        external_tool,
+                        external_tool,
+                        {"type": "function", "function": {"name": "../invalid"}},
+                    ],
+                },
+                provider=provider,
+            )
+            context = runtime.create_chat("external-hook-order")
+            await runtime.chat("existing history", context)
+
+            await runtime.chat("violet browser parity", context)
+
+            messages = captured[-1]["messages"]
+            self.assertEqual(
+                [(item["role"], item["content"]) for item in messages[1:3]],
+                [("user", "existing history"), ("assistant", "ok")],
+            )
+            self.assertEqual(
+                messages[3],
+                {
+                    "role": "system",
+                    "content": "Loaded skill instructions: Browser Skill\n\nSKILL BODY",
+                },
+            )
+            self.assertEqual(
+                messages[4],
+                {
+                    "role": "system",
+                    "content": "Browser-local lexical memory: violet browser parity",
+                },
+            )
+            self.assertEqual(
+                messages[-1], {"role": "user", "content": "violet browser parity"}
+            )
+            self.assertEqual(
+                prompt_queries[-1],
+                ("external-hook-order", "violet browser parity"),
+            )
+            self.assertEqual(
+                prompt_queries,
+                [
+                    ("external-hook-order", "existing history"),
+                    ("external-hook-order", "violet browser parity"),
+                ],
+            )
+            self.assertEqual(
+                [item["function"]["name"] for item in captured[-1]["tools"]][-1:],
+                ["plugin_note_save"],
+            )
+            self.assertFalse(hasattr(runtime, "memories"))
+
+    async def test_external_tool_handler_produces_visible_tool_trace(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            calls: list[tuple[str, dict]] = []
+
+            async def external_tool_handler(name, arguments):
+                calls.append((name, dict(arguments)))
+                return "Saved explicitly in browser plugin storage."
+
+            async def provider(payload):
+                last = payload["messages"][-1]
+                if last["role"] == "tool":
+                    return {
+                        "choices": [
+                            {"message": {"role": "assistant", "content": "done"}}
+                        ]
+                    }
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {
+                                        "id": "call-plugin-note",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "plugin_note_save",
+                                            "arguments": json.dumps({"text": "Violet note"}),
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                }
+
+            runtime = WasmRuntime(
+                {
+                    "workspace": workspace,
+                    "external_tools": [
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": "plugin_note_save",
+                                "description": "Save an explicit note.",
+                                "parameters": {
+                                    "type": "object",
+                                    "properties": {"text": {"type": "string"}},
+                                    "required": ["text"],
+                                    "additionalProperties": False,
+                                },
+                            },
+                        }
+                    ],
+                    "external_tool_handler": external_tool_handler,
+                },
+                provider=provider,
+            )
+            context = runtime.create_chat("external-tool-trace")
+
+            result = await runtime.chat("save this explicitly", context)
+
+            self.assertEqual(calls, [("plugin_note_save", {"text": "Violet note"})])
+            self.assertEqual(
+                result["trace"],
+                [
+                    {
+                        "name": "plugin_note_save",
+                        "output": "Saved explicitly in browser plugin storage.",
+                    }
+                ],
+            )
+            tool_logs = [
+                item for item in runtime.contexts[context]["logs"] if item["type"] == "tool"
+            ]
+            self.assertEqual(tool_logs[0]["heading"], "Tool · plugin_note_save")
+            self.assertEqual(tool_logs[0]["kvps"]["tool_name"], "plugin_note_save")
 
 
 if __name__ == "__main__":

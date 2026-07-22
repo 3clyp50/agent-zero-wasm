@@ -28,6 +28,22 @@
         this._unsubscribe = null;
       },
 
+      async openPluginConfig(pluginName) {
+        try {
+          const pluginSettingsUrl = new URL(
+            "/components/plugins/plugin-settings-store.js",
+            globalThis.location.href,
+          );
+          const { store } = await import(pluginSettingsUrl.href);
+          await store.openConfig(pluginName, "", "", {
+            focus: pluginName === "_skills" ? "chat" : "",
+            hideSettingsActions: pluginName === "_skills",
+          });
+        } catch (error) {
+          this.error = error?.message || String(error);
+        }
+      },
+
       async save() {
         this.error = "";
         this.saving = true;
@@ -60,6 +76,57 @@
       Python and tools run locally in WebAssembly. Use the offline demo, or connect a
       browser-accessible OpenAI-compatible Chat Completions endpoint.
     </p>
+
+    <section class="wasm-model-config" aria-labelledby="wasm-model-config-title">
+      <div>
+        <div id="wasm-model-config-title" class="field-title">Model configuration</div>
+        <div class="field-description">Manage full Agent Zero presets and Worker-only provider keys.</div>
+      </div>
+      <div class="wasm-model-config-actions" role="group" aria-label="Model configuration">
+        <button
+          type="button"
+          class="button"
+          aria-label="Open Model Presets"
+          @click="window.openModal('/plugins/_model_config/webui/main.html')"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+          Model Presets
+        </button>
+        <button
+          type="button"
+          class="button"
+          aria-label="Open API Keys"
+          @click="window.openModal('/plugins/_model_config/webui/api-keys.html')"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">key</span>
+          API Keys
+        </button>
+      </div>
+    </section>
+
+    <section class="wasm-runtime-tools" aria-labelledby="wasm-runtime-tools-title">
+      <div>
+        <div id="wasm-runtime-tools-title" class="field-title">Core browser ports</div>
+        <div class="field-description">Open the inherited Agent Zero interfaces backed by this browser runtime.</div>
+      </div>
+      <div class="wasm-runtime-tool-links" role="group" aria-label="Core browser plugin settings">
+        <button type="button" class="button" aria-label="Open Skills"
+                @click="$store.wasmRuntimeSettings.openPluginConfig('_skills')">
+          <span class="material-symbols-outlined" aria-hidden="true">school</span>
+          Skills
+        </button>
+        <button type="button" class="button" aria-label="Open Commands"
+                @click="window.openModal('/plugins/_commands/webui/main.html')">
+          <span class="material-symbols-outlined" aria-hidden="true">terminal</span>
+          Commands
+        </button>
+        <button type="button" class="button" aria-label="Open Memory"
+                @click="window.openModal('/plugins/_memory/webui/main.html')">
+          <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
+          Memory
+        </button>
+      </div>
+    </section>
 
     <div class="field">
       <label for="wasm-endpoint">Chat Completions endpoint</label>
@@ -115,6 +182,27 @@
       gap: 0.45rem;
     }
     .wasm-runtime-settings .field label { font-weight: 550; }
+    .wasm-model-config {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.8rem;
+      border: 1px solid var(--color-border);
+      border-radius: 8px;
+      background: var(--color-input);
+    }
+    .wasm-model-config-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .wasm-model-config-actions .button { display: inline-flex; align-items: center; gap: 0.4rem; }
+    .wasm-model-config-actions .material-symbols-outlined { font-size: 1.1rem; }
+    .wasm-runtime-tools {
+      display: grid; gap: 0.75rem; padding: 0.8rem;
+      border: 1px solid var(--color-border); border-radius: 8px;
+      background: var(--color-input);
+    }
+    .wasm-runtime-tool-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+    .wasm-runtime-tool-links .button { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+    .wasm-runtime-tool-links .material-symbols-outlined { font-size: 1.1rem; }
     .wasm-runtime-settings .field input {
       width: 100%;
       padding: 0.72rem 0.8rem;
@@ -127,6 +215,11 @@
     .wasm-runtime-status { display: flex; align-items: center; gap: 0.5rem; color: var(--color-text-muted); }
     .wasm-runtime-status .material-symbols-outlined { font-size: 1.2rem; }
     .wasm-runtime-settings .field-error { margin: 0; color: var(--color-error); }
+    @media (max-width: 640px) {
+      .wasm-model-config { align-items: stretch; flex-direction: column; }
+      .wasm-model-config-actions .button { flex: 1 1 auto; justify-content: center; }
+      .wasm-runtime-tool-links { grid-template-columns: minmax(0, 1fr); }
+    }
   </style>
 </body>
 </html>

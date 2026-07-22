@@ -1,83 +1,14 @@
-#microphone-button {
-  order: 1;
-  border-color: transparent;
-  border-radius: 12px;
-  background-color: transparent;
-  color: grey;
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.12s ease-in-out,
-    color 0.2s ease,
-    opacity 0.12s ease-in-out;
-}
-
-#microphone-button svg {
-  transform-origin: center;
-  transition: color 0.2s ease, transform 0.12s ease-in-out;
-}
-
-#microphone-button.mic-disabled {
-  color: #5f6368;
-  cursor: not-allowed;
-  opacity: 0.58;
-}
-
-#microphone-button.mic-inactive {
-  color: grey;
-}
-
-#microphone-button.mic-activating {
-  color: silver;
-}
-
-#microphone-button.mic-listening {
-  color: red;
-}
-
-#microphone-button.mic-recording {
-  color: green;
-}
-
-#microphone-button.mic-waiting {
-  color: teal;
-}
-
-#microphone-button.mic-processing {
-  color: darkcyan;
-}
-
-#microphone-button.mic-activating svg,
-#microphone-button.mic-processing svg {
-  animation: whisper-stt-mic-pulse 0.8s infinite;
-}
-
-@media (hover: hover) {
-  #microphone-button:not(.mic-disabled):hover {
-    box-shadow: none;
-  }
-
-  #microphone-button:not(.mic-disabled):hover svg {
-    transform: scale(1.08);
-  }
-}
-
-#microphone-button:not(.mic-disabled):active {
-  box-shadow: none;
-}
-
-#microphone-button:not(.mic-disabled):active svg {
-  transform: scale(0.92);
-}
-
-@keyframes whisper-stt-mic-pulse {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.1);
-  }
-  100% {
-    transform: scale(1);
-  }
+#microphone-button { order: 1; border-color: transparent; border-radius: 12px; background: transparent; color: var(--color-text-muted); transition: color .16s ease, transform .12s ease, opacity .12s ease; }
+#microphone-button .material-symbols-outlined { transform-origin: center; transition: transform .12s ease; }
+#microphone-button.mic-disabled, #microphone-button.mic-unavailable { cursor: not-allowed; opacity: .5; }
+#microphone-button.mic-starting, #microphone-button.mic-stopping { color: #65a8ff; }
+#microphone-button.mic-listening { color: #ef5d78; }
+#microphone-button.mic-denied, #microphone-button.mic-error { color: var(--color-warning-text); }
+#microphone-button.mic-starting .material-symbols-outlined, #microphone-button.mic-stopping .material-symbols-outlined { animation: browser-speech-pulse .8s infinite; }
+@media (hover: hover) { #microphone-button:not(:disabled):hover .material-symbols-outlined { transform: scale(1.08); } }
+#microphone-button:not(:disabled):active .material-symbols-outlined { transform: scale(.92); }
+@keyframes browser-speech-pulse { 50% { transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) {
+  #microphone-button, #microphone-button .material-symbols-outlined { transition: none; }
+  #microphone-button.mic-starting .material-symbols-outlined, #microphone-button.mic-stopping .material-symbols-outlined { animation: none; }
 }

@@ -11,20 +11,52 @@
                 <div class="attachment-item"
                     :class="{'image-type': attachment.type === 'image', 'file-type': attachment.type === 'file'}">
                     <template x-if="attachment.type === 'image'">
-                        <img :src="attachment.url" class="attachment-preview" :alt="attachment.name" style="cursor: pointer;"
-                            @click="$store.imageViewer.open(attachment.url, { name: attachment.name })">
+                        <div class="attachment-image-preview">
+                            <img :src="attachment.url" class="attachment-preview" :alt="attachment.relativePath || attachment.name" style="cursor: pointer;"
+                                @click="$store.imageViewer.open(attachment.url, { name: attachment.relativePath || attachment.name })">
+                            <span class="file-title attachment-relative-path"
+                                :title="attachment.relativePath || attachment.name"
+                                x-text="attachment.relativePath || attachment.name"></span>
+                        </div>
                     </template>
                     <template x-if="attachment.type === 'file'">
                         <div>
                             <img :src="attachment.displayInfo.previewUrl" class="file-icon" :alt="attachment.extension">
-                            <span class="file-title" x-text="attachment.name"></span>
+                            <span class="file-title attachment-relative-path"
+                                :title="attachment.relativePath || attachment.name"
+                                x-text="attachment.relativePath || attachment.name"></span>
                         </div>
                     </template>
                     <button @click="$store.chatAttachments.removeAttachment(index)"
-                        class="remove-attachment">&times;</button>
+                        class="remove-attachment"
+                        :aria-label="'Remove attachment ' + (attachment.relativePath || attachment.name)"
+                        :title="'Remove ' + (attachment.relativePath || attachment.name)">&times;</button>
                 </div>
             </template>
         </div>
 
     </template>
 </div>
+
+<style>
+    .attachment-image-preview {
+        position: relative;
+        width: 100%;
+        height: 100%;
+    }
+
+    .attachment-item.image-type .attachment-relative-path {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        overflow: hidden;
+        padding: 0.22rem 0.3rem;
+        color: white;
+        background: rgba(0, 0, 0, 0.72);
+        font-size: 0.64rem;
+        line-height: 1.15;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+</style>
