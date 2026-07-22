@@ -12,7 +12,10 @@
     <template x-if="$store.sidebar">
       <div class="sidebar-shell">
         <x-component path="sidebar/top-section/header-icons.html"></x-component>
-        <div id="left-panel" class="panel" x-data :class="{'hidden': !$store.sidebar.isOpen}">
+        <div id="left-panel" class="panel" x-data
+             :class="{'hidden': !$store.sidebar.isOpen}"
+             :inert="!$store.sidebar.isOpen"
+             :aria-hidden="(!$store.sidebar.isOpen).toString()">
           <x-extension id="sidebar-start"></x-extension>
           <!--Sidebar upper elements-->
           <div class="left-panel-top no-scrollbar">

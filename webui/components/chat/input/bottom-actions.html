@@ -16,6 +16,9 @@
         type="file"
         x-ref="chatFileInput"
         class="chat-bottom-menu-file-input"
+        hidden
+        tabindex="-1"
+        aria-hidden="true"
         accept="*"
         multiple
         @change="$store.chatAttachments.handleFileUpload($event); $store.chatInput.closeChatMoreMenu()"
@@ -35,6 +38,9 @@
         type="file"
         x-ref="chatFolderInput"
         class="chat-bottom-menu-file-input"
+        hidden
+        tabindex="-1"
+        aria-hidden="true"
         webkitdirectory
         directory
         multiple

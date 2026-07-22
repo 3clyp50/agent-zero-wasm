@@ -5,8 +5,19 @@ import { callJsExtensions } from "/js/extensions.js";
 // Modal functionality
 const modalStack = [];
 const RESTORABLE_MODAL_STACK_KEY = "a0.modalStack.restorable";
+const FOCUSABLE_SELECTOR = [
+  "[autofocus]",
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
 let restoringModalSession = false;
 let restoredModalSession = false;
+let modalId = 0;
+const backgroundAccessibilityState = new Map();
 
 function sameModalPath(left = "", right = "") {
   return String(left || "").replace(/^\/+/, "") === String(right || "").replace(/^\/+/, "");
@@ -101,6 +112,53 @@ function activateModal(modal) {
   persistRestorableModalStack();
 }
 
+function focusableElements(modal) {
+  return Array.from(modal?.inner?.querySelectorAll?.(FOCUSABLE_SELECTOR) || [])
+    .filter((element) => (
+      !element.disabled
+      && !element.closest("[hidden],[aria-hidden='true'],[inert]")
+      && element.getClientRects().length > 0
+    ));
+}
+
+function canRestoreFocus(element) {
+  return Boolean(
+    element?.isConnected
+      && element !== document.body
+      && !element.disabled
+      && !element.closest?.("[hidden],[aria-hidden='true'],[inert]")
+      && element.getClientRects?.().length > 0
+  );
+}
+
+function focusModalContent(modal, preferPrevious = false) {
+  if (!modal || modalStack[modalStack.length - 1] !== modal) return;
+  const previous = preferPrevious && canRestoreFocus(modal.lastFocused) ? modal.lastFocused : null;
+  const autofocusCandidate = modal.body?.querySelector?.("[autofocus]");
+  const autofocus = canRestoreFocus(autofocusCandidate) ? autofocusCandidate : null;
+  const firstContentControl = focusableElements(modal).find((element) => modal.body?.contains(element));
+  (previous || autofocus || firstContentControl || modal.close || modal.inner)?.focus?.();
+}
+
+function moveModalFooter(modal) {
+  const footer = modal?.body?.querySelector?.("[data-modal-footer]");
+  if (!footer || !modal.footerSlot) return false;
+  modal.footerSlot.appendChild(footer);
+  modal.footerSlot.style.display = "block";
+  modal.inner.classList.add("modal-with-footer");
+  return true;
+}
+
+function watchModalFooter(modal) {
+  if (moveModalFooter(modal)) return;
+  modal.footerObserver = new MutationObserver(() => {
+    if (!moveModalFooter(modal)) return;
+    modal.footerObserver?.disconnect();
+    modal.footerObserver = null;
+  });
+  modal.footerObserver.observe(modal.body, { childList: true, subtree: true });
+}
+
 function findModalIndexByPath(modalPath) {
   return modalStack.findIndex((modal) => sameModalPath(modal.path, modalPath));
 }
@@ -115,6 +173,7 @@ function focusModal(modalPath) {
   const [modal] = modalStack.splice(modalIndex, 1);
   modalStack.push(modal);
   activateModal(modal);
+  requestAnimationFrame(() => focusModalContent(modal, true));
   return true;
 }
 
@@ -151,10 +210,40 @@ backdrop.style.display = "none";
 backdrop.style.backdropFilter = "blur(8px) saturate(112%)";
 document.body.appendChild(backdrop);
 
+function updateBackgroundAccessibility(active) {
+  if (active) {
+    for (const element of document.body.children) {
+      if (
+        element === backdrop
+        || element.classList.contains("modal")
+        || ["SCRIPT", "STYLE", "LINK"].includes(element.tagName)
+      ) continue;
+      if (!backgroundAccessibilityState.has(element)) {
+        backgroundAccessibilityState.set(element, {
+          inert: element.hasAttribute("inert"),
+          ariaHidden: element.getAttribute("aria-hidden"),
+        });
+      }
+      element.setAttribute("inert", "");
+      element.setAttribute("aria-hidden", "true");
+    }
+    return;
+  }
+
+  for (const [element, state] of backgroundAccessibilityState) {
+    if (!element.isConnected) continue;
+    element.toggleAttribute("inert", state.inert);
+    if (state.ariaHidden === null) element.removeAttribute("aria-hidden");
+    else element.setAttribute("aria-hidden", state.ariaHidden);
+  }
+  backgroundAccessibilityState.clear();
+}
+
 // Function to update z-index for all modals and backdrop
 function updateModalZIndexes() {
   // Base z-index for modals
   const baseZIndex = 5000;
+  updateBackgroundAccessibility(modalStack.length > 0);
 
   // Update z-index for all modals
   modalStack.forEach((modal, index) => {
@@ -162,6 +251,11 @@ function updateModalZIndexes() {
     // For second modal, z-index is baseZIndex + 20
     // This leaves room for the backdrop between them
     modal.element.style.zIndex = baseZIndex + index * 20;
+    const isTop = index === modalStack.length - 1;
+    modal.inner?.setAttribute("aria-modal", String(isTop));
+    modal.inner?.toggleAttribute("inert", !isTop);
+    if (isTop) modal.inner?.removeAttribute("aria-hidden");
+    else modal.inner?.setAttribute("aria-hidden", "true");
   });
 
   const backdropModalStack = modalStack.filter((modal) => !modalSuppressesBackdrop(modal));
@@ -213,12 +307,13 @@ function createModalElement(path) {
 
 
   // Create modal structure
+  const titleId = `modal-title-${++modalId}`;
   newModal.innerHTML = `
-    <div class="modal-inner" x-data>
+    <div class="modal-inner" x-data role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
       <x-extension id="modal-shell-start"></x-extension>
       <div class="modal-header">
-        <h2 class="modal-title"></h2>
-        <button class="modal-close">&times;</button>
+        <h2 class="modal-title" id="${titleId}"></h2>
+        <button type="button" class="modal-close" aria-label="Close dialog">&times;</button>
       </div>
       <div class="modal-scroll">
         <div class="modal-bd"></div>
@@ -231,6 +326,10 @@ function createModalElement(path) {
   // Setup close button handler for this specific modal
   const close_button = newModal.querySelector(".modal-close");
   close_button.addEventListener("click", () => closeModal());
+  newModal.addEventListener("focusin", (event) => {
+    const modal = modalStack.find((entry) => entry.element === newModal);
+    if (modal) modal.lastFocused = event.target;
+  });
 
 
   // Add modal to DOM
@@ -255,6 +354,9 @@ function createModalElement(path) {
     scripts: [],
     beforeClose: null,
     savedScrollSnapshot: null,
+    previouslyFocused: document.activeElement,
+    lastFocused: null,
+    footerObserver: null,
   };
 }
 
@@ -313,15 +415,11 @@ export async function openModal(modalPath, beforeClose = null) {
           dispatchModalEvent("modal-content-loaded", modal, { doc });
           refreshModalStack();
           
-          // Some modals have a footer. Check if it exists and move it to footer slot
-          // Use requestAnimationFrame to let Alpine mount the component first
+          // Alpine may materialize an x-if footer after this component promise resolves.
+          watchModalFooter(modal);
           requestAnimationFrame(() => {
-            const componentFooter = modal.body.querySelector('[data-modal-footer]');
-            if (componentFooter && modal.footerSlot) {
-              // Move footer outside modal-scroll scrollable area
-              modal.footerSlot.appendChild(componentFooter);
-              modal.footerSlot.style.display = 'block';
-              modal.inner.classList.add('modal-with-footer');
+            if (!modal.element.contains(document.activeElement) || document.activeElement === modal.close) {
+              focusModalContent(modal);
             }
           });
         })
@@ -337,6 +435,7 @@ export async function openModal(modalPath, beforeClose = null) {
       document.body.style.overflow = "hidden";
 
       activateModal(modal);
+      requestAnimationFrame(() => focusModalContent(modal));
     } catch (error) {
       console.error("Error loading modal content:", error);
       resolve();
@@ -453,6 +552,7 @@ export async function closeModal(modalPath = null) {
 
   return Promise.resolve(canClose()).then((shouldClose) => {
     if (!shouldClose) return false;
+    const wasTopModal = modalIndex === modalStack.length - 1;
 
     if (modalPath) {
       // Remove the modal from stack after beforeClose check
@@ -462,6 +562,8 @@ export async function closeModal(modalPath = null) {
     }
 
     // Remove modal-specific styles and scripts immediately
+    modal.footerObserver?.disconnect();
+    modal.footerObserver = null;
     modal.styles.forEach((styleId) => {
       document.querySelector(`[data-modal-style="${styleId}"]`)?.remove();
     });
@@ -502,10 +604,18 @@ export async function closeModal(modalPath = null) {
     // Handle backdrop visibility and body overflow
     if (modalStack.length === 0) {
       // Hide backdrop when no modals are left
-      backdrop.style.display = "none";
+      updateModalZIndexes();
       document.body.style.overflow = "";
     } else {
       activateModal(modalStack[modalStack.length - 1]);
+    }
+
+    if (wasTopModal) {
+      requestAnimationFrame(() => {
+        const target = canRestoreFocus(modal.previouslyFocused) ? modal.previouslyFocused : null;
+        if (target) target.focus?.();
+        else focusModalContent(modalStack[modalStack.length - 1], true);
+      });
     }
 
     document.dispatchEvent(
@@ -563,6 +673,24 @@ document.addEventListener("click", async (e) => {
 
 // Close modal on escape key (closes only the top modal)
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && modalStack.length > 0) {
+    const modal = modalStack[modalStack.length - 1];
+    const focusable = focusableElements(modal);
+    if (focusable.length === 0) {
+      e.preventDefault();
+      modal.inner?.focus?.();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !modal.element.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
   if (e.key === "Escape" && modalStack.length > 0) {
     if (modalRequiresExplicitClose(modalStack[modalStack.length - 1])) return;
     closeModal();

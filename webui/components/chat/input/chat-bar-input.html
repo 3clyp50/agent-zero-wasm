@@ -14,8 +14,8 @@
     <div class="input-row">
       <!-- More actions (+): opens upward; content lives in bottom-actions.html -->
       <div class="attachment-wrapper chat-more-dropdown" @click.outside="$store.chatInput.closeChatMoreMenu()"
-        @keydown.escape.window="$store.chatInput.closeChatMoreMenu()">
-        <button type="button" class="chat-more-trigger" @click.stop="$store.chatInput.toggleChatMoreMenu()"
+        @keydown.escape.window="if ($store.chatInput.chatMoreMenuOpen) { $store.chatInput.closeChatMoreMenu(); $nextTick(() => $refs.chatMoreTrigger?.focus()) }">
+        <button type="button" class="chat-more-trigger" x-ref="chatMoreTrigger" @click.stop="$store.chatInput.toggleChatMoreMenu()"
           :aria-expanded="$store.chatInput.chatMoreMenuOpen.toString()" aria-label="More actions">
           <span class="material-symbols-outlined" aria-hidden="true">add</span>
         </button>
@@ -418,8 +418,10 @@
       }
 
       .chat-more-trigger {
-        width: 2.15rem;
-        height: 2.15rem;
+        width: 2.75rem;
+        height: 2.75rem;
+        min-width: 44px;
+        min-height: 44px;
       }
 
       .chat-button {

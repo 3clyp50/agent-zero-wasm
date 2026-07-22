@@ -25,6 +25,13 @@
                          if (modalTitle) modalTitle.textContent = context.modalTitle || 'Plugin Settings';
                      }
                   })()"
+                 x-effect="(() => {
+                     const title = context.modalTitle || 'Plugin Settings';
+                     $nextTick(() => {
+                         const modalTitle = $el.closest('.modal')?.querySelector('.modal-title');
+                         if (modalTitle) modalTitle.textContent = title;
+                     });
+                 })()"
                  x-destroy="context.cleanup()">
 
                 <!-- Context toolbar: Project + Agent profile (only when at least one scope is configurable) -->
@@ -87,28 +94,28 @@
                             </select>
                         </label>
 
-                        <button type="button" class="button plugin-settings-toolbar-button" title="Show existing configurations" @click="context.openConfigListModal()">
-                            <span class="icon material-symbols-outlined">list</span>
+                        <button type="button" class="button plugin-settings-toolbar-button" title="Show existing configurations" aria-label="Show existing configurations" @click="context.openConfigListModal()">
+                            <span class="icon material-symbols-outlined" aria-hidden="true">list</span>
                         </button>
 
                     </div>
                 </div>
 
                 <div x-show="context.scopeMismatchMessage" class="plugin-settings-scope-info">
-                    <span class="material-symbols-outlined">info</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">info</span>
                     <span x-text="context.scopeMismatchMessage"></span>
                 </div>
                 </div>
 
                 <!-- Error -->
                 <div x-show="context.error" class="plugin-settings-error">
-                    <span class="material-symbols-outlined">error</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">error</span>
                     <span x-text="context.error"></span>
                 </div>
 
                 <!-- Loading -->
                 <div x-show="context.isLoading" class="plugin-settings-loading">
-                    <span class="material-symbols-outlined spinning">progress_activity</span>
+                    <span class="material-symbols-outlined spinning" aria-hidden="true">progress_activity</span>
                     <span>Loading settings...</span>
                 </div>
 

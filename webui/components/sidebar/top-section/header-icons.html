@@ -12,7 +12,7 @@
     class="sidebar-header-stack"
     x-data
     @click.window="$store.sidebar.menuClick($event, $refs.headerPanel)"
-    @keydown.escape.window="$store.sidebar.menuClose()"
+    @keydown.escape.window="$store.sidebar.menuOpen && $store.sidebar.menuClose($refs.menuButton)"
   >
     <!-- Fixed panel that expands on hover -->
     <div
@@ -24,31 +24,35 @@
       <div id="logo-bar">
         <a href="https://github.com/agent0ai/agent-zero" target="_blank" rel="noopener noreferrer" aria-label="Agent Zero on GitHub">
           <div class="logo-container">
-            <span id="a0-logo" class="logo-expanded" role="img" aria-label="Agent Zero"></span>
+            <span id="a0-logo" class="logo-expanded" aria-hidden="true"></span>
             <!-- Placeholder for the single 'A' logo asset -->
-            <span id="a0-logo-collapsed" class="logo-collapsed" role="img" aria-label="Agent Zero"></span>
+            <span id="a0-logo-collapsed" class="logo-collapsed" aria-hidden="true"></span>
           </div>
         </a>
       </div>
 
       <div class="icons-section" id="hide-button">
         <!-- Sidebar Toggle Button -->
-        <button id="toggle-sidebar" class="toggle-sidebar-button" @click="$store.sidebar.toggle()" aria-label="Toggle Sidebar" aria-expanded="false">
+        <button id="toggle-sidebar" class="toggle-sidebar-button" @click="$store.sidebar.toggle()" aria-label="Toggle Sidebar"
+                aria-controls="left-panel" :aria-expanded="$store.sidebar.isOpen.toString()">
           <span class="material-symbols-outlined" aria-hidden="true">menu</span>
         </button>
 
-        <button class="config-button header-action-button" id="header-dashboard" @click="deselectChat()" title="Dashboard" aria-label="Dashboard" tabindex="-1">
+        <button class="config-button header-action-button" id="header-dashboard" @click="deselectChat()" title="Dashboard" aria-label="Dashboard"
+                :tabindex="$store.sidebar.mobileView && !$store.sidebar.headOpen() ? -1 : 0">
           <span class="material-symbols-outlined" aria-hidden="true">home</span>
         </button>
 
         <button class="config-button header-action-button" id="header-plugins"
                 x-show="globalThis.runtimeInfo?.capabilities?.plugins !== false"
-                @click="openModal('components/plugins/list/plugin-list.html')" title="Plugins" aria-label="Plugins" tabindex="-1">
+                @click="openModal('components/plugins/list/plugin-list.html')" title="Plugins" aria-label="Plugins"
+                :tabindex="$store.sidebar.mobileView && !$store.sidebar.headOpen() ? -1 : 0">
           <span class="material-symbols-outlined" aria-hidden="true">extension</span>
         </button>
 
         <button class="config-button header-action-button" id="header-settings"
-                @click="openModal(globalThis.runtimeInfo?.settingsPath || 'settings/settings.html')" title="Settings" aria-label="Settings" tabindex="-1">
+                @click="openModal(globalThis.runtimeInfo?.settingsPath || 'settings/settings.html')" title="Settings" aria-label="Settings"
+                :tabindex="$store.sidebar.mobileView && !$store.sidebar.headOpen() ? -1 : 0">
           <span class="material-symbols-outlined" aria-hidden="true">settings</span>
         </button>
 
@@ -56,10 +60,12 @@
           class="config-button header-action-button dropdown-toggle"
           id="header-more"
           x-ref="menuButton"
-          @click="$store.sidebar.menuToggle($refs.menuButton)"
-          title="More options"
+          @click="globalThis.bootstrap?.Tooltip?.getInstance($refs.menuButton)?.hide(); $store.sidebar.menuToggle($refs.menuButton)"
+          :title="$store.sidebar.menuOpen ? '' : 'More options'"
           aria-label="More options"
-          tabindex="-1"
+          aria-controls="sidebar-quick-actions-dropdown"
+          :aria-expanded="$store.sidebar.menuOpen.toString()"
+          :tabindex="$store.sidebar.mobileView && !$store.sidebar.headOpen() ? -1 : 0"
         >
           <span class="material-symbols-outlined" aria-hidden="true" :class="$store.sidebar.menuOpen ? 'rotated' : ''">expand_more</span>
         </button>
@@ -67,6 +73,7 @@
 
       <!-- Stop propagation so @click.window menuClick does not treat in-menu clicks as outside the header panel (fixed menu + confirm flow). -->
       <div
+        id="sidebar-quick-actions-dropdown"
         class="dropdown-menu quick-actions-dropdown"
         x-show="$store.sidebar.menuOpen"
         :style="$store.sidebar.dropdownStyle"
@@ -102,10 +109,22 @@
           <span>Remote Control</span>
         </button>
 
-        <button class="dropdown-item" @click="open('https://space-agent.ai/', '_blank', 'noopener,noreferrer'); $store.sidebar.menuClose()">
+        <a
+          id="sidebar-space-agent"
+          class="dropdown-item"
+          href="https://space-agent.ai/"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Space Agent, opens in new tab"
+          @click="$store.sidebar.menuClose()"
+        >
           <span class="material-symbols-outlined">rocket_launch</span>
-          <span>Space Agent</span>
-        </button>
+          <span class="quick-actions-item-copy">
+            <span>Space Agent</span>
+            <span class="quick-actions-external-hint">Opens in new tab</span>
+          </span>
+          <span class="material-symbols-outlined quick-actions-external-icon" aria-hidden="true">open_in_new</span>
+        </a>
 
         <button class="dropdown-item"
                 x-show="globalThis.runtimeInfo?.capabilities?.tasks !== false"
@@ -123,8 +142,10 @@
 
         <button
           type="button"
+          id="sidebar-chat-actions-toggle"
           class="dropdown-item quick-actions-accordion-toggle"
           :class="{ 'is-open': $store.sidebar.isSectionOpen('chatActions') }"
+          aria-controls="sidebar-chat-actions-panel"
           :aria-expanded="$store.sidebar.isSectionOpen('chatActions').toString()"
           @click="$store.sidebar.toggleSection('chatActions')"
         >
@@ -135,7 +156,9 @@
           <span class="material-symbols-outlined quick-actions-accordion-chevron">expand_more</span>
         </button>
 
-        <div class="quick-actions-accordion-panel" x-show="$store.sidebar.isSectionOpen('chatActions')" style="display: none;">
+        <div id="sidebar-chat-actions-panel" class="quick-actions-accordion-panel"
+             aria-labelledby="sidebar-chat-actions-toggle"
+             x-show="$store.sidebar.isSectionOpen('chatActions')" style="display: none;">
           <button class="dropdown-item" @click="$store.chats.newChat(); $store.sidebar.menuClose()">
             <span class="material-symbols-outlined">chat_add_on</span>
             <span>New Chat</span>
@@ -169,10 +192,13 @@
         </button>
 
         <button class="dropdown-item"
-                x-show="globalThis.runtimeInfo?.capabilities?.restart !== false"
-                @click="$confirmClick($event, () => { $store.chats.restart(); $store.sidebar.menuClose() })">
+                id="sidebar-restart-runtime"
+                x-show="globalThis.runtimeInfo?.target === 'wasm' && globalThis.runtimeInfo?.transport === 'worker' && globalThis.runtimeInfo?.capabilities?.restart !== false"
+                aria-label="Restart WASM Runtime"
+                title="Restart WASM Runtime"
+                @click="$confirmClick($event, () => { $store.sidebar.menuClose(); window.location.reload() })">
           <span class="material-symbols-outlined">restart_alt</span>
-          <span>Restart A0</span>
+          <span>Restart WASM Runtime</span>
         </button>
 
         <div id="sidebar-quick-actions-dropdown-slot-end">
@@ -197,7 +223,7 @@
       left: var(--spacing-md);
       width: var(--header-panel-collapsed-width);
       box-sizing: border-box;
-      z-index: 1004;
+      z-index: 4000;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
@@ -382,6 +408,28 @@
       padding-left: calc(var(--spacing-md) + 1.55rem);
     }
 
+    .quick-actions-item-copy {
+      display: inline-flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .quick-actions-external-hint {
+      font-size: 0.68rem;
+      line-height: 1.15;
+      opacity: 0.68;
+    }
+
+    .quick-actions-external-icon {
+      margin-left: auto;
+      font-size: 1rem;
+      opacity: 0.72;
+    }
+
+    #sidebar-restart-runtime > span:last-child {
+      font-size: 0.75rem;
+    }
+
     /* --- Desktop Hover Expand --- */
     @media (min-width: 769px) {
       .sidebar-header-panel.sidebar-header-panel-open,
@@ -421,6 +469,11 @@
     @media (max-width: 768px) {
       .sidebar-header-panel {
         transition: all 0.3s ease;
+      }
+
+      .sidebar-header-panel #header-more {
+        min-width: 44px;
+        min-height: 44px;
       }
 
       .sidebar-header-panel.sidebar-header-panel-open {

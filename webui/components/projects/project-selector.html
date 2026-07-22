@@ -1,84 +1,44 @@
 <html>
-
 <head>
     <script type="module">
-        import { store as projectsStore } from "/components/projects/projects-store.js";
+        import { store } from "/components/projects/projects-store.js";
         import { store as chatsStore } from "/components/sidebar/chats/chats-store.js";
     </script>
 </head>
-
 <body>
-    <div x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false" class="dropdown project-dropdown-container">
-        <template x-if="$store.projects && $store.chats && $store.chats.selectedContext">
-            <div>
-                <template x-if="$store.chats.selectedContext.project?.name">
-                    <button @click="open = !open" type="button" class="button project-dropdown-button">
-                        <span class="project-color-ball" :style="$store.chats.selectedContext.project.color ? { backgroundColor: $store.chats.selectedContext.project.color } : { border: '1px solid var(--color-border)' }"></span>
-                        <span x-text="$store.chats.selectedContext.project.title"></span>
-                        <span class="icon material-symbols-outlined">arrow_drop_down</span>
-                    </button>
-                </template>
-                <template x-if="!$store.chats.selectedContext.project?.name">
-                    <button @click="open = !open" type="button" class="button project-dropdown-button">
-                        No project
-                        <span class="icon material-symbols-outlined">arrow_drop_down</span>
-                    </button>
-                </template>
-
-                <div x-show="open" x-init="$store.projects.loadProjectsList()" class="dropdown-menu" style="display: none;" x-transition>
-                    <button type="button" @click="$store.projects.openProjectsModal(); open = false;" class="dropdown-item">
-                        <span class="icon material-symbols-outlined">snippet_folder</span>
-                        <span>Projects</span>
-                    </button>
-
-                    <button type="button" x-show="$store.chats.selectedContext.project?.name" @click="$store.projects.editActiveProject(); open = false;" class="dropdown-item">
-                        <span class="icon material-symbols-outlined">edit</span>
-                        <span>Edit <span x-text="$store.chats.selectedContext.project?.title"></span></span>
-                    </button>
-
-                    <button type="button" x-show="$store.chats.selectedContext.project?.name" @click="$store.projects.deactivateProject(); open = false;" class="dropdown-item">
-                        <span class="icon material-symbols-outlined">close</span>
-                        <span>Deactivate</span>
-                    </button>
-
-                    <div x-show="$store.projects.projectList.length > 0" class="dropdown-separator"></div>
-                    <div x-show="$store.projects.projectList.length > 0" class="dropdown-header">Switch Project</div>
-
-                    <template x-for="project in $store.projects.projectList" :key="project.name">
-                        <button type="button" @click="$store.projects.activateProject(project.name); open = false;" class="dropdown-item">
-                            <span class="project-color-ball" :style="project.color ? { backgroundColor: project.color } : { border: '1px solid var(--color-border)' }"></span>
-                            <span x-text="project.title"></span>
-                        </button>
-                    </template>
-                </div>
-            </div>
-        </template>
+    <div x-data="{ open: false, lastContext: null }" x-init="$store.projects.loadProjectsList()"
+        x-effect="if (lastContext !== ($store.chats?.selected || '')) { lastContext = $store.chats?.selected || ''; $store.projects.loadProjectsList(); }"
+        @click.outside="open = false" @keydown.escape.window="open = false" class="dropdown project-dropdown-container">
+        <button type="button" class="button project-dropdown-button" :aria-expanded="String(open)"
+            aria-haspopup="menu" @click="open = !open">
+            <span class="project-color-ball" :style="$store.projects.activeProject?.color ? { backgroundColor: $store.projects.activeProject.color } : {}"></span>
+            <span x-text="$store.projects.activeProject?.title || 'No project'"></span>
+            <span class="icon material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+        </button>
+        <div x-show="open" class="dropdown-menu" role="menu" style="display:none" x-transition>
+            <button type="button" role="menuitem" class="dropdown-item" @click="$store.projects.openProjectsModal(); open = false">
+                <span class="icon material-symbols-outlined" aria-hidden="true">snippet_folder</span><span>Manage projects</span>
+            </button>
+            <button type="button" role="menuitem" class="dropdown-item" x-show="$store.projects.activeProject"
+                @click="$store.projects.deactivateProject(); open = false">
+                <span class="icon material-symbols-outlined" aria-hidden="true">close</span><span>Deactivate project</span>
+            </button>
+            <div class="dropdown-separator" x-show="$store.projects.projectList.length"></div>
+            <div class="project-context-gate" x-show="!$store.projects.contextAvailable" role="note">Start or select a chat to activate a project.</div>
+            <template x-for="project in $store.projects.projectList" :key="project.id">
+                <button type="button" role="menuitem" class="dropdown-item" x-show="$store.projects.contextAvailable" @click="$store.projects.activateProject(project.name); open = false">
+                    <span class="project-color-ball" :style="project.color ? { backgroundColor: project.color } : {}"></span><span x-text="project.title"></span>
+                </button>
+            </template>
+        </div>
     </div>
 </body>
-
 <style>
-    .project-dropdown-container {
-        position: relative;
-    }
-
-    .project-dropdown-button {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.3em;
-        padding-left: 0.5em;
-        padding-right: 0.5em;
-    }
-
-    /* Keep the menu flush with the trigger so the pointer does not cross a tiny hover gap. */
-    .project-dropdown-container .dropdown-menu {
-        margin-top: 0;
-        top: calc(100% - 1px);
-    }
-
-    /* Override shared dropdown opacity here so project items do not look muted while hovering edges. */
-    .project-dropdown-container .dropdown-item,
-    .project-dropdown-container .dropdown-item .material-symbols-outlined {
-        opacity: 1;
-    }
+    .project-dropdown-container { position: relative; }
+    .project-dropdown-button { display: inline-flex; align-items: center; gap: 0.35rem; max-width: min(20rem, 52vw); }
+    .project-dropdown-button > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .project-dropdown-container .dropdown-menu { top: calc(100% - 1px); margin-top: 0; }
+    .project-context-gate { max-width: 16rem; padding: 0.65rem 0.8rem; color: var(--color-text-secondary); font-size: 0.78rem; line-height: 1.4; }
+    .project-color-ball { box-sizing: border-box; width: 0.7rem; height: 0.7rem; flex: 0 0 auto; border: 1px solid var(--color-border); border-radius: 50%; }
 </style>
 </html>

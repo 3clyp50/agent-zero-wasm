@@ -15,7 +15,7 @@
 
                 <!-- Attachment Preview section -->
                 <div>
-                    <x-component path="chat/attachments/inputPreview.html" />
+                    <x-component path="chat/attachments/inputPreview.html"></x-component>
                 </div>
 
                 <x-component path="chat/input/chat-bar-input.html"></x-component>
@@ -44,7 +44,10 @@
     }
 
     @media (max-width: 768px) {
-      #input-section { align-items: normal !important; }
+      #input-section {
+        align-items: normal !important;
+        padding-bottom: max(var(--spacing-sm), env(safe-area-inset-bottom));
+      }
     }
 
     </style>

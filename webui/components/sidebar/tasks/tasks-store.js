@@ -1,73 +1,66 @@
 import { createStore } from "/js/AlpineStore.js";
-import { store as chatsStore } from "/components/sidebar/chats/chats-store.js";
 import { store as schedulerStore } from "/components/modals/scheduler/scheduler-store.js";
 
-// Tasks sidebar store: tasks list and selected task id
+function sidebarTask(task) {
+  return {
+    ...task,
+    id: task.uuid,
+    task_name: task.name,
+    running: task.state === "running",
+  };
+}
+
 const model = {
   tasks: [],
   selected: "",
+  updateHandler: null,
 
   init() {
-    // No-op: data is driven by poll() in index.js; this store provides a stable target
-  },
-
-  // Apply tasks coming from poll() and keep them sorted (newest first)
-  applyTasks(tasksList) {
-    try {
-      const tasks = Array.isArray(tasksList) ? tasksList : [];
-      const sorted = [...tasks].sort((a, b) => (b?.created_at || 0) - (a?.created_at || 0));
-      this.tasks = sorted;
-
-      // After updating tasks, ensure selection is still valid
-      if (this.selected && !this.contains(this.selected)) {
-        this.setSelected("");
-      }
-    } catch (e) {
-      console.error("tasks-store.applyTasks failed", e);
-      this.tasks = [];
+    if (!this.updateHandler) {
+      this.updateHandler = (event) => this.applyTasks(event.detail?.tasks || []);
+      globalThis.addEventListener("browser-tasks-updated", this.updateHandler);
     }
+    void schedulerStore.refresh(false);
   },
 
-  // Update selected task and persist for tab restore
+  applyTasks(tasksList) {
+    const source = Array.isArray(tasksList) ? tasksList : [];
+    this.tasks = source
+      .filter((task) => task?.uuid || task?.id)
+      .map((task) => sidebarTask({ ...task, uuid: task.uuid || task.id }))
+      .sort((left, right) => (left.next_run || "9999").localeCompare(right.next_run || "9999") || left.uuid.localeCompare(right.uuid));
+    if (this.selected && !this.contains(this.selected)) this.setSelected("");
+  },
+
   setSelected(taskId) {
     this.selected = taskId || "";
-    try { localStorage.setItem("lastSelectedTask", this.selected); } catch {}
+    try { localStorage.setItem("lastSelectedTask", this.selected); } catch (_error) {}
   },
 
-  // Returns true if a task with the given id exists in the current list
   contains(taskId) {
-    return Array.isArray(this.tasks) && this.tasks.some((t) => t?.id === taskId);
+    return this.tasks.some((task) => task.uuid === taskId);
   },
 
-  // Convenience: id of the first task in the current list (or empty string)
   firstId() {
-    return (Array.isArray(this.tasks) && this.tasks[0]?.id) || "";
+    return this.tasks[0]?.uuid || "";
   },
 
-  // Action methods for task management
   selectTask(taskId) {
     this.setSelected(taskId);
-    chatsStore.selectChat(taskId);
+    schedulerStore.showTaskDetail(taskId);
   },
 
   openDetail(taskId) {
-    // Open lightweight task detail popup directly
-    if (schedulerStore?.showTaskDetail) {
-      schedulerStore.showTaskDetail(taskId);
-    }
+    schedulerStore.showTaskDetail(taskId);
   },
 
   reset(taskId) {
-    chatsStore.resetChat(taskId);
+    return schedulerStore.resetTaskState(taskId);
   },
 
   deleteTask(taskId) {
-    if (schedulerStore?.deleteTaskFromSidebar) {
-      schedulerStore.deleteTaskFromSidebar(taskId);
-    }
+    return schedulerStore.deleteTaskFromSidebar(taskId);
   },
 };
 
 export const store = createStore("tasks", model);
-
-

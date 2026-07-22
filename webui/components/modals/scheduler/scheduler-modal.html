@@ -6,58 +6,64 @@
   </script>
 </head>
 <body>
-  <div x-data x-init="$store.schedulerStore.onTabActivated()" x-destroy="$store.schedulerStore.onModalClosed()">
-    <template x-if="$store.schedulerStore">
-      <div class="scheduler-modal-content">
-        <div id="scheduler-settings-root" class="scheduler-dashboard">
-          <div class="scheduler-dashboard-description">Manage tasks and automated processes for Agent Zero.</div>
-          <x-component path="modals/scheduler/scheduler-task-editor.html"></x-component>
-          <x-component path="modals/scheduler/scheduler-task-list.html"></x-component>
-        </div>
+  <div x-data>
+  <template x-if="$store.schedulerStore">
+  <main class="scheduler-dashboard"
+        x-init="$store.schedulerStore.onTabActivated()"
+        x-destroy="$store.schedulerStore.onModalClosed()">
+    <header class="scheduler-heading">
+      <div>
+        <h2>Tasks</h2>
+        <p>Schedule bounded messages in this browser.</p>
       </div>
-    </template>
+      <button type="button" class="button" @click="$store.schedulerStore.reconcile('Overdue tasks checked.')">
+        Check due tasks
+      </button>
+    </header>
 
-    <!-- Modal Footer (exists immediately so modals.js can move it) -->
-    <template x-if="$store.schedulerStore">
-      <div class="modal-footer scheduler-modal-footer" data-modal-footer
-           x-show="$store.schedulerStore.isCreating || $store.schedulerStore.isEditing">
-        <div class="buttons-container scheduler-modal-footer-actions">
-          <div class="buttons-left">
-            <button type="button" class="button cancel"
-                    x-show="$store.schedulerStore.isEditing"
-                    @click="$confirmClick($event, () => $store.schedulerStore.deleteTask($store.schedulerStore.editingTask.uuid))">Delete</button>
-          </div>
-          <div class="buttons-right">
-            <button type="button" class="button confirm"
-                    @click="$store.schedulerStore.saveTask()">Save</button>
-            <button type="button" class="button cancel"
-                    @click="$store.schedulerStore.cancelEdit()">Cancel</button>
-          </div>
-        </div>
+    <div class="scheduler-browser-limit" role="note">
+      <span class="material-symbols-outlined" aria-hidden="true">info</span>
+      <span x-text="$store.schedulerStore.limitation"></span>
+    </div>
+
+    <div class="scheduler-live-status"
+         role="status"
+         aria-live="polite"
+         x-show="$store.schedulerStore.statusMessage"
+         :class="`is-${$store.schedulerStore.statusTone}`"
+         x-text="$store.schedulerStore.statusMessage"></div>
+
+    <x-component path="modals/scheduler/scheduler-task-editor.html"></x-component>
+    <x-component path="modals/scheduler/scheduler-task-list.html"></x-component>
+  </main>
+  </template>
+  <template x-if="$store.schedulerStore">
+    <div class="modal-footer scheduler-modal-footer" data-modal-footer
+         x-show="$store.schedulerStore.isCreating || $store.schedulerStore.isEditing">
+      <div class="scheduler-footer-actions">
+        <button type="button" class="button cancel" @click="$store.schedulerStore.cancelEdit()">Cancel</button>
+        <button type="button" class="button confirm" @click="$store.schedulerStore.saveTask()" :disabled="$store.schedulerStore.loading">Save task</button>
       </div>
-    </template>
+    </div>
+  </template>
   </div>
 
   <style>
-    .scheduler-modal-content {
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-      min-height: 400px;
-    }
-    .scheduler-dashboard {
-      padding: 0;
-    }
-    .scheduler-dashboard-description {
-      padding: 0 0 1rem 0;
-    }
-
-    .scheduler-modal-footer {
-      padding: 0.6rem 1rem;
-    }
-
-    .scheduler-modal-footer-actions {
-      width: 100%;
+    .scheduler-dashboard { display: grid; gap: 1rem; min-width: 0; }
+    .scheduler-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .scheduler-heading h2 { margin: 0; font-size: 1.2rem; }
+    .scheduler-heading p { margin: 0.25rem 0 0; color: var(--color-text-muted); }
+    .scheduler-browser-limit { display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.75rem; border: 1px solid color-mix(in srgb, var(--color-warning, #d59d32) 50%, var(--color-border)); border-radius: 10px; background: color-mix(in srgb, var(--color-warning, #d59d32) 10%, transparent); font-size: 0.82rem; line-height: 1.4; }
+    .scheduler-browser-limit .material-symbols-outlined { flex: 0 0 auto; font-size: 1.1rem; }
+    .scheduler-live-status { padding: 0.65rem 0.75rem; border: 1px solid var(--color-border); border-radius: 8px; font-size: 0.82rem; overflow-wrap: anywhere; }
+    .scheduler-live-status.is-error, .scheduler-live-status.is-warning { border-color: color-mix(in srgb, var(--color-warning, #d59d32) 60%, var(--color-border)); }
+    .scheduler-live-status.is-success { border-color: color-mix(in srgb, var(--color-success, #48c99a) 60%, var(--color-border)); }
+    .scheduler-modal-footer { padding: 0.65rem 1rem; }
+    .scheduler-footer-actions { width: 100%; display: flex; justify-content: flex-end; gap: 0.5rem; }
+    @media (max-width: 640px) {
+      .scheduler-heading { align-items: flex-start; flex-direction: column; }
+      .scheduler-heading .button { width: 100%; }
+      .scheduler-footer-actions .button { flex: 1 1 50%; }
     }
   </style>
 </body>

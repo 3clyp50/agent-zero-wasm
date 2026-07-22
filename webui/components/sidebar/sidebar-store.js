@@ -4,6 +4,7 @@ import { createStore } from "/js/AlpineStore.js";
 const model = {
   isOpen: true,
   menuOpen: false,
+  mobileView: false,
   _initialized: false,
 
   // Centralized collapse state for all sidebar sections (persisted in localStorage)
@@ -81,7 +82,8 @@ const model = {
 
   // Handle browser resize to show/hide sidebar based on viewport width
   handleResize() {
-    if (this.isMobile()) {
+    this.mobileView = this.isMobile();
+    if (this.mobileView) {
       this.isOpen = false;
     }
     this.menuClose();
@@ -106,8 +108,11 @@ const model = {
     }
   },
 
-  menuClose() {
+  menuClose(focusTarget = null) {
     this.menuOpen = false;
+    if (focusTarget) {
+      queueMicrotask(() => focusTarget.focus());
+    }
   },
 
   menuClick(event, panelElement) {
@@ -122,14 +127,16 @@ const model = {
     const rect = triggerElement.getBoundingClientRect();
     const menuWidth = Math.max(rect.width, 180);
     const viewportPadding = 8;
+    const top = rect.bottom + viewportPadding;
     const maxLeft = Math.max(
       viewportPadding,
       window.innerWidth - menuWidth - viewportPadding,
     );
     this.dropdownStyle = {
-      top: `${rect.bottom + 8}px`,
+      top: `${top}px`,
       left: `${Math.min(Math.max(rect.left, viewportPadding), maxLeft)}px`,
-      width: `${menuWidth}px`
+      width: `${menuWidth}px`,
+      maxHeight: `${Math.max(0, Math.min(window.innerHeight * 0.7, window.innerHeight - top - viewportPadding))}px`
     };
   },
 };

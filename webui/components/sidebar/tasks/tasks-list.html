@@ -5,172 +5,45 @@
   </script>
 </head>
 <body>
-  <div class="tasks-list-root">
-    <template x-if="$store.tasks">
-      <div x-data class="tasks-list-inner">
-        <x-extension id="sidebar-tasks-list-start"></x-extension>
-        <h3 class="section-header section-header-collapsible" 
-            data-bs-toggle="collapse"
-            @click="$store.sidebar.toggleSection('tasks')"
-            x-effect="!$store.sidebar.isSectionOpen('tasks') ? $el.classList.add('collapsed') : $el.classList.remove('collapsed')">
-          Tasks
-          <svg class="arrow-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-            <path d="M8 4l8 8-8 8" />
-          </svg>
-        </h3>
-        <div class="collapse" id="tasks-collapse"
-             x-effect="(() => { const c = bootstrap.Collapse.getOrCreateInstance($el, { toggle: false }); $store.sidebar.isSectionOpen('tasks') ? c.show() : c.hide(); })()">
-          <div class="tasks-list-body">
-          <div class="tasks-list-container" x-data>
-            <ul class="config-list tasks-config-list no-scrollbar" x-show="$store.tasks.tasks.length > 0">
-              <template x-for="task in $store.tasks.tasks" :key="task.id">
-                <li>
-                  <div class="task-container" :class="{'task-selected': task.id === $store.tasks.selected}">
-                    <div class="chat-list-button" @click="$store.tasks.selectTask(task.id)">
-                      <div class="task-container-vertical">
-                        <div class="task-title-line">
-                          <span :class="{'project-color-ball': true, 'heartbeat': task.running}" :style="task.project?.color ? { backgroundColor: task.project.color } : { border: '1px solid var(--color-border)' }"></span>
-                          <span class="task-name"
-                            x-text="(task.task_name || `Task #${task.no}`)"
-                            :data-task-id="task.id"></span>
-                        </div>
-                      <div class="task-info-line">
-                        <span class="scheduler-status-badge scheduler-status-badge-small"
-                              :class="task.state ? `scheduler-status-${task.state}` : 'scheduler-status-idle'"
-                              x-text="task.state || 'idle'"></span>
-                        <div class="task-actions">
-                          <button class="btn-icon-action"
-                                  @click.stop="$store.tasks.openDetail(task.id)"
-                                  title="View task details">
-                            <span class="material-symbols-outlined">Info</span>
-                          </button>
-                          <button class="btn-icon-action" title="Clear task chat"
-                                  @click.stop="$confirmClick($event, () => $store.tasks.reset(task.id))">
-                            <span class="material-symbols-outlined">delete_sweep</span>
-                          </button>
-                          <button class="btn-icon-action" title="Delete task" @click.stop="$confirmClick($event, () => $store.tasks.deleteTask(task.id))">
-                            <span class="material-symbols-outlined">close</span>
-                          </button>
-                        </div>
-                      </div>
-                      </div>
-                    </div>
-                  </div>
-                </li>
-              </template>
-            </ul>
-            <div class="empty-list-message" x-show="$store.tasks.tasks.length === 0">
-              <p><i>No tasks to list.</i></p>
-            </div>
+  <div x-data>
+  <template x-if="$store.tasks">
+  <section class="tasks-list-root">
+    <h3 class="section-header">Tasks</h3>
+    <ul class="tasks-config-list" x-show="$store.tasks.tasks.length">
+      <template x-for="task in $store.tasks.tasks" :key="task.uuid">
+        <li class="browser-sidebar-task" :class="{ 'is-selected': task.uuid === $store.tasks.selected }">
+          <button type="button" class="browser-sidebar-task-main" @click="$store.tasks.selectTask(task.uuid)">
+            <span class="browser-sidebar-task-name" x-text="task.name"></span>
+            <span class="browser-sidebar-task-state" x-text="task.state"></span>
+          </button>
+          <div class="browser-sidebar-task-actions">
+            <button type="button" @click="$store.tasks.openDetail(task.uuid)" :aria-label="`View ${task.name}`" title="View task details">
+              <span class="material-symbols-outlined" aria-hidden="true">info</span>
+            </button>
+            <button type="button" @click="$confirmClick($event, () => $store.tasks.deleteTask(task.uuid))" :aria-label="`Delete ${task.name}`" title="Delete task">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
           </div>
-          </div>
-        </div>
-        <x-extension id="sidebar-tasks-list-end"></x-extension>
-      </div>
-    </template>
+        </li>
+      </template>
+    </ul>
+    <p class="empty-list-message" x-show="!$store.tasks.tasks.length">No browser tasks.</p>
+  </section>
+  </template>
   </div>
-    </template>
-  </div>
-
   <style>
-    /* Root wrappers provide flex context when embedded */
-    .tasks-list-root,
-    .tasks-list-inner {
-      display: contents;
-    }
-    
-    /* tasks-list-body is the flex container inside the collapse wrapper */
-    .tasks-list-body {
-      display: flex;
-      flex-direction: column;
-      flex: 1 1 auto;
-      min-height: 0;
-    }
-    .tasks-list-container .section-header {
-      position: sticky;
-      top: 0;
-      flex-shrink: 0;
-      z-index: 10;
-    }
-
-    .tasks-list-container {
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-      min-height: 0;
-      overflow: hidden;
-      position: relative;
-    }
-    
-    /* Scrollable tasks config list */
-    .tasks-config-list {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch; /* smooth scrolling on iOS */
-      scroll-behavior: smooth;
-      overscroll-behavior: contain; /* avoid scroll chaining */
-    }
-  
-    .task-title-line {
-      display: flex;
-      align-items: center;
-      gap: 0.5em;
-    }
-
-    .project-color-ball {
-      width: 0.6em;
-      height: 0.6em;
-      border-radius: 50%;
-      display: inline-block;
-      box-sizing: border-box;
-      flex-shrink: 0;
-    }
-
-    .task-name { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 0; cursor: pointer; border-radius: 4px; transition: background-color 0.2s; font-size: var(--font-size-small); margin-bottom: 2px; }
-  
-    .task-info-line { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-top: 2px; }
-    .task-actions { display: flex; gap: 0.375rem; margin-left: auto; }
-  
-    .task-container {
-      width: 100%;
-      display: flex;
-      align-items: stretch;
-      position: relative;
-      border-radius: 4px;
-      overflow: hidden;
-    }
-
-    .task-container:hover { 
-      background-color: var(--color-background-hover);
-     }
-    
-
-    .task-container-vertical { display: flex; flex-direction: column; width: 100%; gap: 6px; }
-
-    /* Selected task accent */
-    .task-selected {
-      background-color: var(--color-background-hover);
-    }
-
-    .task-selected .task-name {
-      font-weight: bold;
-    }
-  
-    /* Scheduler badges (subset used in sidebar) */
-    .scheduler-status-badge { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; text-transform: capitalize; white-space: nowrap; }
-    .scheduler-status-badge-small { font-size: 10px; padding: 2px 6px; margin-right: 5px; min-width: 40px; text-align: center; }
-    .scheduler-status-idle { background-color: rgba(0, 100, 0, 0.2); color: #2a9d8f; border: 1px solid rgba(42, 157, 143, 0.3); }
-    .scheduler-status-running { background-color: rgba(0, 60, 120, 0.2); color: #4361ee; border: 1px solid rgba(67, 97, 238, 0.3); }
-    .scheduler-status-disabled { background-color: rgba(70, 70, 70, 0.2); color: #6c757d; border: 1px solid rgba(108, 117, 125, 0.3); }
-    .scheduler-status-error { background-color: rgba(120, 0, 0, 0.2); color: #e63946; border: 1px solid rgba(230, 57, 70, 0.3); }
-    .light-mode .scheduler-status-idle { background-color: rgba(42, 157, 143, 0.1); color: #1a6f65; }
-    .light-mode .scheduler-status-running { background-color: rgba(67, 97, 238, 0.1); color: #2540b3; }
-    .light-mode .scheduler-status-disabled { background-color: rgba(108, 117, 125, 0.1); color: #495057; }
-    .light-mode .scheduler-status-error { background-color: rgba(230, 57, 70, 0.1); color: #c5283d; }
-  
-    .empty-list-message { display: flex; justify-content: center; align-items: center; height: 100px; color: var(--color-secondary); text-align: center; opacity: 0.7; font-style: italic; }
-    .light-mode .empty-list-message { color: var(--color-secondary-light); }
+    .tasks-list-root { min-width: 0; }
+    .tasks-config-list { display: grid; gap: 0.3rem; padding: 0; margin: 0; list-style: none; }
+    .browser-sidebar-task { display: flex; align-items: center; gap: 0.25rem; min-width: 0; border-radius: 8px; }
+    .browser-sidebar-task:hover, .browser-sidebar-task.is-selected { background: var(--color-background-hover); }
+    .browser-sidebar-task-main { display: grid; gap: 0.1rem; flex: 1 1 auto; min-width: 0; padding: 0.45rem; border: 0; background: none; color: var(--color-text); text-align: left; cursor: pointer; }
+    .browser-sidebar-task-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-small); }
+    .browser-sidebar-task-state { color: var(--color-text-muted); font-size: 0.65rem; text-transform: capitalize; }
+    .browser-sidebar-task-actions { display: flex; flex: 0 0 auto; }
+    .browser-sidebar-task-actions button { width: 1.8rem; height: 1.8rem; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--color-text); cursor: pointer; }
+    .browser-sidebar-task-actions button:hover { background: var(--color-background-hover); }
+    .browser-sidebar-task-actions .material-symbols-outlined { font-size: 1rem; }
+    .empty-list-message { padding: 0.65rem; color: var(--color-text-muted); font-size: 0.75rem; text-align: center; }
   </style>
 </body>
 </html>
