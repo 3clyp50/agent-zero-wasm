@@ -1,0 +1,132 @@
+<html>
+<head>
+  <title>WebAssembly Runtime</title>
+  <script type="module">
+    import { createStore } from "/js/AlpineStore.js";
+
+    const runtime = globalThis.agentZeroRuntime;
+    const current = runtime?.getConfig?.() || {};
+    createStore("wasmRuntimeSettings", {
+      endpoint: current.endpoint || "mock://agent-zero",
+      model: current.model || "agent-zero-wasm-demo",
+      apiKey: "",
+      saving: false,
+      error: "",
+      status: runtime?.getStatus?.() || {},
+      _unsubscribe: null,
+
+      onOpen() {
+        this.status = runtime?.getStatus?.() || {};
+        this._unsubscribe = runtime?.subscribeStatus?.((status) => {
+          this.status = status;
+        });
+      },
+
+      onClose() {
+        this.apiKey = "";
+        this._unsubscribe?.();
+        this._unsubscribe = null;
+      },
+
+      async save() {
+        this.error = "";
+        this.saving = true;
+        try {
+          await runtime.configure({
+            endpoint: this.endpoint,
+            model: this.model,
+            apiKey: this.apiKey,
+          });
+          this.apiKey = "";
+          globalThis.toast?.("WebAssembly runtime configured.", "success");
+        } catch (error) {
+          this.error = error?.message || String(error);
+        } finally {
+          this.saving = false;
+        }
+      },
+    });
+  </script>
+</head>
+<body>
+  <form
+    class="wasm-runtime-settings"
+    x-data
+    x-create="$store.wasmRuntimeSettings.onOpen()"
+    x-destroy="$store.wasmRuntimeSettings.onClose()"
+    @submit.prevent="$store.wasmRuntimeSettings.save()"
+  >
+    <p class="wasm-runtime-intro">
+      Python and tools run locally in WebAssembly. Use the offline demo, or connect a
+      browser-accessible OpenAI-compatible Chat Completions endpoint.
+    </p>
+
+    <div class="field">
+      <label for="wasm-endpoint">Chat Completions endpoint</label>
+      <input id="wasm-endpoint" type="text" spellcheck="false" x-model="$store.wasmRuntimeSettings.endpoint">
+    </div>
+    <div class="field">
+      <label for="wasm-model">Model</label>
+      <input id="wasm-model" type="text" spellcheck="false" x-model="$store.wasmRuntimeSettings.model">
+    </div>
+    <div class="field">
+      <label for="wasm-api-key">API key</label>
+      <input
+        id="wasm-api-key"
+        type="password"
+        autocomplete="off"
+        placeholder="Not needed for the offline demo"
+        x-model="$store.wasmRuntimeSettings.apiKey"
+      >
+      <small>The key is sent directly to the Worker and is never saved.</small>
+    </div>
+
+    <div class="wasm-runtime-status" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">memory</span>
+      <span x-text="$store.wasmRuntimeSettings.status.message || 'Starting…'"></span>
+    </div>
+    <p
+      class="field-error"
+      role="alert"
+      aria-live="assertive"
+      x-show="$store.wasmRuntimeSettings.error"
+      x-text="$store.wasmRuntimeSettings.error"
+    ></p>
+
+    <div class="modal-footer" data-modal-footer>
+      <button type="button" class="btn" @click="closeModal()">Close</button>
+      <button
+        type="button"
+        class="btn btn-ok"
+        :disabled="$store.wasmRuntimeSettings.saving"
+        @click="$store.wasmRuntimeSettings.save()"
+      >
+        <span x-text="$store.wasmRuntimeSettings.saving ? 'Applying…' : 'Apply'"></span>
+      </button>
+    </div>
+  </form>
+
+  <style>
+    .wasm-runtime-settings { display: grid; gap: 1rem; }
+    .wasm-runtime-intro { margin: 0 0 0.25rem; color: var(--color-text-muted); line-height: 1.5; }
+    .wasm-runtime-settings .field {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.45rem;
+    }
+    .wasm-runtime-settings .field label { font-weight: 550; }
+    .wasm-runtime-settings .field input {
+      width: 100%;
+      padding: 0.72rem 0.8rem;
+      border: 1px solid var(--color-border);
+      border-radius: 6px;
+      background: var(--color-background);
+      color: var(--color-text);
+    }
+    .wasm-runtime-settings .field small { color: var(--color-text-muted); }
+    .wasm-runtime-status { display: flex; align-items: center; gap: 0.5rem; color: var(--color-text-muted); }
+    .wasm-runtime-status .material-symbols-outlined { font-size: 1.2rem; }
+    .wasm-runtime-settings .field-error { margin: 0; color: var(--color-error); }
+  </style>
+</body>
+</html>
